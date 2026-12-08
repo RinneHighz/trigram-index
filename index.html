@@ -17,7 +17,8 @@ html,body{margin:0;height:100%;background:#2a2a28;overflow:hidden}
 body{font:24px/1.5 "IBM Plex Sans Thai",system-ui,sans-serif;color:var(--ink)}
 #stage{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform-origin:center;background:var(--bg)}
 section{position:absolute;inset:0;padding:44px 60px 60px;display:none;flex-direction:column}
-section.on{display:flex}
+section.on{display:flex;animation:secin .6s ease both}
+@keyframes secin{from{opacity:0;transform:translateY(10px)}}
 h1{font-size:46px;line-height:1.2;margin:8px 0 14px}
 h2{font-size:34px;line-height:1.25;margin:0 0 18px}
 p{margin:0 0 12px}
@@ -1497,6 +1498,7 @@ function togglePlay() {
   if (auto) { auto = false; audio.pause(); }
   else {
     auto = true;
+    if (audio.src.endsWith(clip(cur)) && audio.ended && cur < frames.length - 1) { go(cur + 1); status(); return; }
     if (audio.src.endsWith(clip(cur)) && audio.currentTime > 0 && !audio.ended) audio.play();
     else playFrame();
   }
@@ -1506,7 +1508,15 @@ audio.addEventListener('ended', () => {
   if (!auto) return;
   const f = frames[cur];
   if (f.k === f.n && slides[f.si].hasAttribute('data-handoff')) { auto = false; held = true; status(); return; }
-  if (cur < frames.length - 1) go(cur + 1); else { auto = false; status(); }
+  if (cur >= frames.length - 1) { auto = false; status(); return; }
+  const next = cur + 1;
+  if (frames[next].si === f.si) return go(next);
+  const c = cur, gap = 800 / audio.playbackRate;
+  setTimeout(() => {
+    if (!auto || cur !== c) return;
+    show(next);
+    setTimeout(() => { if (auto && cur === next) playFrame(); }, gap);
+  }, gap);
 });
 audio.addEventListener('error', () => { if (audio.src) { missing = true; auto = false; status(); } });
 
