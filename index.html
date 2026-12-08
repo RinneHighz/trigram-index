@@ -1528,6 +1528,12 @@ function hl(key) {
   const root = f.k ? sec.querySelector(`[data-step="${f.k}"]`) : sec;
   const svg = root && (root.closest('svg') || root.querySelector('svg'));
   if (!svg) return 0;
+  const moving = document.getAnimations().filter(a => a instanceof CSSTransition && a.playState === 'running' && svg.contains(a.effect.target));
+  if (moving.length) {
+    const c = cur;
+    Promise.all(moving.map(a => a.finished.catch(() => {}))).then(() => { if (cur === c && hlKey === key) hl(key); });
+    return 0;
+  }
   const inv = svg.getScreenCTM().inverse();
   const boxes = [];
   const targets = key.split(';').flatMap(raw => {
@@ -1573,7 +1579,7 @@ function onTime() {
   if (!moved) { hl(key); return; }
   const c = cur;
   hlKey = key;
-  setTimeout(() => { if (cur === c && hlKey === key) hl(key); }, 1200);
+  setTimeout(() => { if (cur === c && hlKey === key) hl(key); }, 1200 / audio.playbackRate);
 }
 audio.addEventListener('timeupdate', onTime);
 audio.addEventListener('seeked', onTime);
@@ -1609,7 +1615,7 @@ seek.addEventListener('change', () => { dragging = false; seek.blur(); syncSeek(
 let fired = new Set();
 function act(k) {
   const c = cur, f = frames[cur], root = f.k ? slides[f.si].querySelector(`[data-step="${f.k}"]`) : slides[f.si];
-  const run = fired, later = (ms, fn) => ms ? setTimeout(() => { if (cur === c && fired === run) fn(); }, ms) : fn();
+  const run = fired, later = (ms, fn) => ms ? setTimeout(() => { if (cur === c && fired === run) fn(); }, ms / audio.playbackRate) : fn();
   root.querySelectorAll(`[data-off~="${k}"]`).forEach(e => later(+e.dataset.offDelay || 0, () => e.classList.add('gone')));
   root.querySelectorAll(`[data-on~="${k}"]`).forEach(e => later(+e.dataset.delay || 0, () => flyIn(e)));
   root.querySelectorAll(`[data-dim~="${k}"]`).forEach(e => e.classList.add('dim'));
