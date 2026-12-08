@@ -121,6 +121,7 @@ section [data-step]:not(.cur) .only-cur{visibility:hidden}
 #segs button{white-space:nowrap;width:auto;min-width:30px;height:30px;padding:0 8px;border-radius:15px;font:600 13px "JetBrains Mono",monospace;background:rgba(255,255,255,.12)}
 #segs button.on{background:#7aa2ff;color:#16171a}
 #segs button.on.live{box-shadow:0 0 0 2px #fff inset}
+#nav #speedBtn{width:auto;min-width:44px;padding:0 10px;border-radius:22px;font:600 14px "JetBrains Mono",monospace}
 #seekw{display:flex;align-items:center;gap:8px;background:rgba(29,29,27,.75);padding:6px 12px;border-radius:22px}
 #seek{width:220px;accent-color:#7aa2ff;cursor:pointer;margin:0}
 #seek:disabled{opacity:.3;cursor:default}
@@ -1395,8 +1396,8 @@ section [data-step]:not(.cur) .only-cur{visibility:hidden}
 </div>
 
 <div id="hud"></div>
-<div id="nav"><button id="navPrev" title="ก่อนหน้า (←)">‹</button><button id="playBtn" title="เล่นต่อเนื่อง / หยุดชั่วคราว (P)">▶</button><button id="stopBtn" title="หยุด">■</button><div id="segs"></div><div id="seekw"><input id="seek" type="range" min="0" max="1000" value="0" title="ลากเพื่อดูภาพ ณ เวลานั้น"><span id="tm"></span></div><div id="pager"><ul><div></div></ul><span class="now"></span></div><button id="navNext" title="ถัดไป (→)">›</button><button id="themeBtn" title="สลับธีมมืด/สว่าง (T)">☾</button></div>
-<div id="start"><div><b>Workplace search: trigram index</b><br><br>คลิก / กด <b>P</b> = เล่นพร้อมเสียง · ← → = เลื่อนหน้า<br><span style="font-size:17px;color:var(--muted)">ลากแถบเวลา = ดูภาพ ณ จุดนั้น · T = ธีมมืด/สว่าง · F = เต็มจอ · Esc = ปิดหน้านี้โดยไม่เล่นเสียง</span></div></div>
+<div id="nav"><button id="navPrev" title="ก่อนหน้า (←)">‹</button><button id="playBtn" title="เล่นต่อเนื่อง / หยุดชั่วคราว (P)">▶</button><button id="stopBtn" title="หยุด">■</button><div id="segs"></div><div id="seekw"><input id="seek" type="range" min="0" max="1000" value="0" title="ลากเพื่อดูภาพ ณ เวลานั้น"><span id="tm"></span></div><div id="pager"><ul><div></div></ul><span class="now"></span></div><button id="navNext" title="ถัดไป (→)">›</button><button id="speedBtn" title="ความเร็วเสียง (S)"></button><button id="themeBtn" title="สลับธีมมืด/สว่าง (T)">☾</button></div>
+<div id="start"><div><b>Workplace search: trigram index</b><br><br>คลิก / กด <b>P</b> = เล่นพร้อมเสียง · ← → = เลื่อนหน้า<br><span style="font-size:17px;color:var(--muted)">ลากแถบเวลา = ดูภาพ ณ จุดนั้น · S = ความเร็ว · T = ธีมมืด/สว่าง · F = เต็มจอ · Esc = ปิดหน้านี้โดยไม่เล่นเสียง</span></div></div>
 <audio id="narr" preload="auto"></audio>
 
 <script>document.head.appendChild(Object.assign(document.createElement('script'), { src: 'cues.js?t=' + Date.now() }));</script>
@@ -1634,6 +1635,7 @@ addEventListener('keydown', e => {
   else if (k === 'f' || k === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   else if (k === 'Escape') start.style.display = 'none';
   else if (k === 't' || k === 'T') toggleTheme();
+  else if (k === 's' || k === 'S') cycleSpeed();
 });
 
 const pagerList = document.querySelector('#pager ul div');
@@ -1660,6 +1662,11 @@ function isDark() { const t = document.documentElement.dataset.theme; return t ?
 function syncThemeBtn() { const b = document.getElementById('themeBtn'); if (b) b.textContent = isDark() ? '☀' : '☾'; }
 function toggleTheme() { const t = isDark() ? 'light' : 'dark'; document.documentElement.dataset.theme = t; localStorage.setItem('trigram-theme', t); syncThemeBtn(); }
 document.getElementById('themeBtn').onclick = toggleTheme;
+const SPEEDS = [1, 1.25, 1.5, 1.75, 2];
+function setSpeed(r) { audio.defaultPlaybackRate = audio.playbackRate = r; localStorage.setItem('trigram-speed', r); document.getElementById('speedBtn').textContent = r + '×'; }
+function cycleSpeed() { setSpeed(SPEEDS[(SPEEDS.indexOf(audio.playbackRate) + 1) % SPEEDS.length]); }
+document.getElementById('speedBtn').onclick = cycleSpeed;
+setSpeed(SPEEDS.includes(+localStorage.getItem('trigram-speed')) ? +localStorage.getItem('trigram-speed') : 1);
 syncThemeBtn();
 
 start.addEventListener('click', () => { go(0); togglePlay(); });
