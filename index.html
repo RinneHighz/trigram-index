@@ -1,0 +1,1677 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workplace search: trigram index ใน Redis</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<script>(function(){var t=localStorage.getItem('trigram-theme');if(t)document.documentElement.dataset.theme=t;})();</script>
+<style>
+:root{
+  --bg:#f7f6f2; --surface:#ffffff; --ink:#1d1d1b; --muted:#6b6a65; --line:#e3e1da;
+  --bad:#c2410c; --bad-soft:#fde8dc; --good:#15803d; --good-soft:#dcf3e3;
+  --accent:#1d4ed8; --accent-soft:#e0e8fb; --code:#f1efe8; --warn:#a16207; --warn-soft:#fdf3d7;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#2a2a28;overflow:hidden}
+body{font:24px/1.5 "IBM Plex Sans Thai",system-ui,sans-serif;color:var(--ink)}
+#stage{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform-origin:center;background:var(--bg)}
+section{position:absolute;inset:0;padding:44px 60px 60px;display:none;flex-direction:column}
+section.on{display:flex}
+h1{font-size:46px;line-height:1.2;margin:8px 0 14px}
+h2{font-size:34px;line-height:1.25;margin:0 0 18px}
+p{margin:0 0 12px}
+.eyebrow{font:600 15px "JetBrains Mono",monospace;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+.eyebrow+h2{margin-top:6px}
+.lede{font-size:26px;color:var(--muted);max-width:1040px}
+code,.mono{font-family:"JetBrains Mono",monospace;font-size:.86em}
+code{background:var(--code);padding:1px 7px;border-radius:6px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 20px}
+.card b.k{display:block;font-size:16px;color:var(--muted);font-weight:600;margin-bottom:2px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.big{font:700 40px/1.1 "JetBrains Mono",monospace}
+.small{font-size:19px}
+.xs{font-size:16px;color:var(--muted)}
+.callout{border-left:5px solid var(--accent);background:var(--accent-soft);padding:12px 18px;border-radius:0 12px 12px 0;font-size:20px}
+.callout.warn{border-color:var(--warn);background:var(--warn-soft)}
+.tag{display:inline-block;font:600 15px "JetBrains Mono",monospace;padding:3px 10px;border-radius:999px}
+.tag.bad{background:var(--bad-soft);color:var(--bad)} .tag.good{background:var(--good-soft);color:var(--good)} .tag.info{background:var(--accent-soft);color:var(--accent)}
+table{border-collapse:collapse;width:100%;font-size:18px;background:var(--surface);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:15px;color:var(--muted);font-weight:600;background:var(--code)}
+td.bad{color:var(--bad)} td.good{color:var(--good)} tr.hl td{background:var(--good-soft)}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:9px;counter-reset:s}
+.steps li{display:flex;gap:14px;align-items:flex-start;padding:9px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:20px}
+.steps li::before{counter-increment:s;content:counter(s);flex:none;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font:700 15px sans-serif;margin-top:2px}
+ul.tight{margin:0;padding-left:22px;font-size:20px} ul.tight li{margin-bottom:5px}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:"IBM Plex Sans Thai",sans-serif;fill:var(--ink)}
+svg .m{font-family:"JetBrains Mono",monospace}
+svg .mu{fill:var(--muted)}
+.box{fill:var(--surface);stroke:var(--line);stroke-width:1.5}
+.bx-a{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5}
+.bx-g{fill:var(--good-soft);stroke:var(--good);stroke-width:1.5}
+.bx-b{fill:var(--bad-soft);stroke:var(--bad);stroke-width:1.5}
+.arr{stroke:var(--muted);stroke-width:2;fill:none;marker-end:url(#ah)}
+.foot{position:absolute;left:60px;right:60px;bottom:18px;display:flex;justify-content:space-between;font:14px "JetBrains Mono",monospace;color:var(--muted)}
+.spacer{flex:1}
+#hud{position:fixed;left:12px;bottom:10px;font:13px "JetBrains Mono",monospace;color:#bbb;z-index:5}
+#start{position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.55);z-index:9;cursor:pointer}
+#start div{background:var(--surface);border-radius:16px;padding:26px 36px;font-size:22px;text-align:center;max-width:640px}
+#cueout{position:fixed;right:12px;bottom:40px;width:520px;display:none;z-index:8;background:var(--surface);border-radius:12px;padding:12px;font-size:15px}
+#cueout textarea{width:100%;height:110px;font:13px "JetBrains Mono",monospace}
+.big-callout{font-size:26px;padding:16px 22px}
+.sum .card{font-size:24px;line-height:1.5;padding:26px 24px;min-height:250px}
+.sum .ico{font-size:54px;line-height:1;margin-bottom:12px}
+.sum b{display:block;font-size:18px;color:var(--muted);margin-bottom:6px}
+.handoff{color:var(--accent);font-weight:600;font-size:16px;text-decoration:none;pointer-events:auto}
+.handoff:hover{text-decoration:underline}
+#nav{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:8px;align-items:center;z-index:6;transition:opacity .3s;opacity:.7}
+#nav:hover{opacity:1}
+body.playing #nav:not(:hover){opacity:.3}
+#nav button{font:600 20px "Segoe UI Symbol",sans-serif;width:44px;height:44px;border-radius:50%;border:0;background:rgba(29,29,27,.75);color:#fff;cursor:pointer}
+#nav button:disabled{opacity:.35;cursor:default}
+#pager{position:relative}
+#pager .now{white-space:nowrap;font:600 15px "JetBrains Mono",monospace;color:#fff;background:rgba(29,29,27,.75);padding:11px 16px;border-radius:22px;cursor:pointer;display:block}
+#pager ul{display:none;position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin:0;padding:8px 0 14px;list-style:none;background:transparent}
+#pager ul div{background:var(--surface);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.3);padding:6px;min-width:340px}
+#pager:hover ul{display:block}
+#pager li{padding:8px 12px;border-radius:8px;cursor:pointer;font-size:16px;white-space:nowrap}
+#pager li:hover{background:var(--accent-soft)}
+#pager li.on{background:var(--ink);color:var(--bg)}
+#pager li span{font:600 13px "JetBrains Mono",monospace;color:var(--muted);margin-right:10px}
+#pager li.on span{color:var(--bg)}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --bg:#16171a; --surface:#1f2125; --ink:#ecebe6; --muted:#9a998f; --line:#33353b; --bad:#fb923c; --bad-soft:#3a2418; --good:#4ade80; --good-soft:#15301f; --accent:#7aa2ff; --accent-soft:#1d2741; --code:#27292e; --warn:#facc15; --warn-soft:#3a3214; } }
+:root[data-theme="dark"]{ --bg:#16171a; --surface:#1f2125; --ink:#ecebe6; --muted:#9a998f; --line:#33353b; --bad:#fb923c; --bad-soft:#3a2418; --good:#4ade80; --good-soft:#15301f; --accent:#7aa2ff; --accent-soft:#1d2741; --code:#27292e; --warn:#facc15; --warn-soft:#3a3214; }
+a{color:var(--accent)}
+section [data-step]{transition:opacity .35s,filter .35s}
+section.stepping [data-step]:not(.cur){opacity:.18;filter:blur(1.5px)}
+section.stepping [data-step].keep{opacity:1;filter:none}
+[data-on],[data-off]{transition:opacity .45s ease,transform .7s cubic-bezier(.2,.8,.2,1);transform-box:fill-box;transform-origin:center}
+.pre{opacity:0;transform:translateY(10px)}
+.gone{opacity:0}
+.win{fill:none;stroke:var(--accent);stroke-width:3}
+svg tspan.one{fill:var(--accent);font-weight:700}
+.panel{fill:var(--surface);stroke:var(--accent);stroke-width:1.5}
+.bit1{fill:var(--accent);stroke:var(--accent);stroke-width:1.5}
+body.idle #nav,body.idle #hud{opacity:0;pointer-events:none}
+.bx-w{fill:var(--warn-soft);stroke:var(--warn);stroke-width:1.5}
+.bmline{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:6 5}
+[data-dim]{transition:opacity .45s ease}
+.dim{opacity:.25}
+.draw{stroke-dasharray:var(--len);transition:opacity .3s ease,stroke-dashoffset .9s ease}
+.draw.pre{stroke-dashoffset:var(--len);transform:none}
+.guide{fill:none;stroke:var(--accent);stroke-width:2}
+.ghostbox{fill:none;stroke:var(--muted);stroke-width:1.5;stroke-dasharray:4 4}
+.grow{transform-origin:left center}
+.grow.pre{transform:scaleX(0);opacity:1}
+.ln{display:inline-block}
+.ln.blk,.sum .ln{display:block}
+.tried{font-size:17px;margin-top:8px;color:var(--muted)}
+.cover{fill:var(--surface);transform-box:fill-box;transform-origin:right center;transition:transform 1.2s steps(6)}
+.cover.gone{transform:scaleX(0);opacity:1}
+.caret{transform-box:fill-box;transition:transform 1.2s steps(6);animation:blink 1s steps(1) infinite}
+.caret:not(.gone){transform:translateX(-88px)}
+@keyframes blink{50%{opacity:0}}
+.sum .ex{display:block;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);font-size:19px;line-height:1.5;color:var(--muted)}
+.pop.pre{transform:scale(.3)}
+section [data-step]:not(.cur) .only-cur{visibility:hidden}
+#segs{display:flex;gap:4px;align-items:center;background:rgba(29,29,27,.75);padding:6px 8px;border-radius:22px}
+#segs button{white-space:nowrap;width:auto;min-width:30px;height:30px;padding:0 8px;border-radius:15px;font:600 13px "JetBrains Mono",monospace;background:rgba(255,255,255,.12)}
+#segs button.on{background:#7aa2ff;color:#16171a}
+#segs button.on.live{box-shadow:0 0 0 2px #fff inset}
+#seekw{display:flex;align-items:center;gap:8px;background:rgba(29,29,27,.75);padding:6px 12px;border-radius:22px}
+#seek{width:220px;accent-color:#7aa2ff;cursor:pointer;margin:0}
+#seek:disabled{opacity:.3;cursor:default}
+#tm{font:600 13px "JetBrains Mono",monospace;color:#fff;min-width:96px;text-align:right;white-space:nowrap}
+.cont{position:absolute;right:60px;top:34px;font:600 19px "IBM Plex Sans Thai",sans-serif;padding:8px 20px;border-radius:999px;border:0;background:var(--accent);color:#fff;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.hl{fill:var(--accent);fill-opacity:.12;stroke:var(--accent);stroke-width:2.5;pointer-events:none;animation:hlin .25s ease-out}
+@keyframes hlin{from{opacity:0}to{opacity:1}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6b6a65"/></marker></defs></svg>
+<div id="stage">
+
+<!-- S01 -->
+<section>
+  <div class="eyebrow">Workplace search · trigram index ใน Redis</div>
+  <h1>พิมพ์คำไหนก็ได้ → เจอทุกชื่อที่มีคำนั้น<br><span style="color:var(--muted)">จากเกือบ 1 ล้านชื่อ</span></h1>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 400">
+    <g data-step="1"><rect class="box" x="10" y="10" width="620" height="64" rx="14" style="stroke:var(--accent);stroke-width:2.5"/>
+    <text x="40" y="53" font-size="28">บ้านนา</text>
+    <rect class="cover" x="34" y="22" width="100" height="42" data-off="type"/>
+    <rect class="caret" x="128" y="28" width="2.5" height="30" fill="var(--ink)" data-off="type"/>
+    <text x="596" y="54" font-size="26" text-anchor="end" class="mu">⌕</text>
+    <rect class="box" x="10" y="86" width="620" height="230" rx="14"/>
+    <g font-size="25">
+      <text x="40" y="136" data-on="rows">บริษัท <tspan style="fill:var(--accent)" font-weight="700">บ้านนา</tspan>ฟาร์ม จำกัด</text>
+      <line x1="30" y1="156" x2="610" y2="156" stroke="var(--line)" data-on="rows" data-delay="200"/>
+      <text x="40" y="200" data-on="rows" data-delay="250">สถานีอนามัย<tspan style="fill:var(--accent)" font-weight="700">บ้านนา</tspan>ดี</text>
+      <line x1="30" y1="220" x2="610" y2="220" stroke="var(--line)" data-on="rows" data-delay="450"/>
+      <text x="40" y="264" data-on="rows" data-delay="500">โรงเรียน<tspan style="fill:var(--accent)" font-weight="700">บ้านนา</tspan></text>
+    </g>
+    </g><g data-step="2"><text class="m pop" x="890" y="150" text-anchor="middle" font-size="84" font-weight="700" data-on="m1">~1M</text>
+    <text x="890" y="200" text-anchor="middle" font-size="24" class="mu" data-on="m1" data-delay="300">ชื่อที่ทำงาน</text>
+    <text x="890" y="240" text-anchor="middle" font-size="22" class="mu" data-on="m1" data-delay="500">คำอยู่ตรงไหนของชื่อก็ได้</text>
+    <text x="890" y="282" text-anchor="middle" font-size="21" style="fill:var(--accent)" data-on="fast">⚡ ต้องตอบทันทีที่พิมพ์</text>
+    <text x="890" y="314" text-anchor="middle" font-size="21" style="fill:var(--accent)" data-on="many">👥 หลายสิบคนค้นพร้อมกัน</text>
+    </g><g data-step="3"><g font-size="20">
+      <g data-on="p1"><rect class="bx-a" x="10" y="340" width="330" height="54" rx="10"/><text x="175" y="374" text-anchor="middle">สร้าง index ไว้ล่วงหน้า</text></g>
+      <g data-on="p2" data-delay="300"><rect class="box" x="415" y="340" width="330" height="54" rx="10"/><text x="580" y="374" text-anchor="middle">เก็บใน Redis</text></g>
+      <g data-on="p3" data-delay="300"><rect class="bx-g" x="820" y="340" width="330" height="54" rx="10"/><text x="985" y="374" text-anchor="middle">ตอนค้น: แค่อ่าน</text></g>
+      <path class="arr draw" d="M342 367H411" data-on="p2"/><path class="arr draw" d="M747 367H816" data-on="p3"/>
+    </g></g>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S02 -->
+<section>
+  <div class="eyebrow">ทำไมต้องมี index</div>
+  <h2><code>LIKE '%บ้านนา%'</code> อ่านทุกชื่อ ทุกครั้งที่ค้น</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 380" id="scanbars">
+    <g data-step="1"><text x="10" y="40" font-size="26" font-weight="700" style="fill:var(--bad)">scan</text>
+    <g><rect x="10.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="21.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="32.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="44.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="55.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="67.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="78.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="89.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="101.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="112.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="124.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="135.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="146.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="158.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="169.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="181.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="192.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="203.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="215.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="226.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="238.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="249.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="260.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="272.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="283.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="295.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="306.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="317.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="329.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="340.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="352.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="363.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="374.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="386.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="397.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="409.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="420.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="431.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="443.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="454.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="466.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="477.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="488.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="500.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="511.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="523.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="534.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="545.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="557.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="568.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="580.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="591.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="602.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="614.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="625.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="637.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="648.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="659.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="671.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="682.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="694.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="705.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="716.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="728.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="739.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="751.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="762.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="773.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="785.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="796.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="808.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="819.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="830.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="842.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="853.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="865.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="876.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="887.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="899.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="910.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="922.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="933.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="944.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="956.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="967.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="979.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="990.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1001.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1013.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1024.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1036.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1047.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1058.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1070.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1081.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1093.0" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1104.4" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1115.8" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1127.2" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1138.6" y="66" width="9" height="44" rx="2" style="fill:var(--line)"/></g>
+    <g><rect x="10.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="0"/><rect x="21.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="14"/><rect x="32.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="28"/><rect x="44.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="42"/><rect x="55.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="56"/><rect x="67.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="70"/><rect x="78.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="84"/><rect x="89.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="98"/><rect x="101.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="112"/><rect x="112.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="126"/><rect x="124.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="140"/><rect x="135.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="154"/><rect x="146.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="168"/><rect x="158.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="182"/><rect x="169.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="196"/><rect x="181.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="210"/><rect x="192.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="224"/><rect x="203.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="238"/><rect x="215.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="252"/><rect x="226.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="266"/><rect x="238.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="280"/><rect x="249.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="294"/><rect x="260.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="308"/><rect x="272.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="322"/><rect x="283.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="336"/><rect x="295.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="350"/><rect x="306.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="364"/><rect x="317.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="378"/><rect x="329.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="392"/><rect x="340.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="406"/><rect x="352.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="420"/><rect x="363.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="434"/><rect x="374.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="448"/><rect x="386.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="462"/><rect x="397.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="476"/><rect x="409.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="490"/><rect x="420.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="504"/><rect x="431.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="518"/><rect x="443.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="532"/><rect x="454.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="546"/><rect x="466.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="560"/><rect x="477.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="574"/><rect x="488.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="588"/><rect x="500.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="602"/><rect x="511.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="616"/><rect x="523.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="630"/><rect x="534.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="644"/><rect x="545.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="658"/><rect x="557.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="672"/><rect x="568.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="686"/><rect x="580.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="700"/><rect x="591.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="714"/><rect x="602.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="728"/><rect x="614.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="742"/><rect x="625.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="756"/><rect x="637.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="770"/><rect x="648.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="784"/><rect x="659.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="798"/><rect x="671.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="812"/><rect x="682.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="826"/><rect x="694.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="840"/><rect x="705.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="854"/><rect x="716.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="868"/><rect x="728.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="882"/><rect x="739.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="896"/><rect x="751.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="910"/><rect x="762.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="924"/><rect x="773.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="938"/><rect x="785.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="952"/><rect x="796.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="966"/><rect x="808.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="980"/><rect x="819.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="994"/><rect x="830.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1008"/><rect x="842.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1022"/><rect x="853.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1036"/><rect x="865.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1050"/><rect x="876.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1064"/><rect x="887.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1078"/><rect x="899.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1092"/><rect x="910.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1106"/><rect x="922.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1120"/><rect x="933.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1134"/><rect x="944.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1148"/><rect x="956.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1162"/><rect x="967.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1176"/><rect x="979.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1190"/><rect x="990.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1204"/><rect x="1001.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1218"/><rect x="1013.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1232"/><rect x="1024.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1246"/><rect x="1036.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1260"/><rect x="1047.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1274"/><rect x="1058.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1288"/><rect x="1070.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1302"/><rect x="1081.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1316"/><rect x="1093.0" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1330"/><rect x="1104.4" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1344"/><rect x="1115.8" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1358"/><rect x="1127.2" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1372"/><rect x="1138.6" y="66" width="9" height="44" rx="2" style="fill:var(--bad)" data-on="sweep" data-delay="1386"/></g>
+    <text x="1150" y="144" text-anchor="end" font-size="24" style="fill:var(--bad)" font-weight="600" data-on="all">อ่านเกือบ 1 ล้านชื่อ</text>
+    </g><g data-step="2"><text x="10" y="230" font-size="26" font-weight="700" style="fill:var(--good)">index</text>
+    <g data-dim="rest"><rect x="10.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="21.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="32.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="44.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="55.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="67.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="78.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="89.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="101.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="112.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="124.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="135.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="146.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="158.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="169.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="181.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="192.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="203.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="215.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="226.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="238.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="249.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="260.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="272.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="283.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="295.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="306.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="317.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="329.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="340.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="352.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="363.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="374.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="386.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="397.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="409.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="420.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="431.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="443.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="454.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="466.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="477.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="488.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="500.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="511.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="523.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="534.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="545.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="557.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="568.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="580.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="591.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="602.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="614.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="625.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="637.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="648.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="659.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="671.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="682.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="694.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="705.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="716.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="728.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="739.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="751.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="762.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="773.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="785.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="796.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="808.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="819.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="830.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="842.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="853.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="865.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="876.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="887.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="899.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="910.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="922.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="933.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="944.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="956.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="967.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="979.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="990.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1001.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1013.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1024.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1036.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1047.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1058.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1070.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1081.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1093.0" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1104.4" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1115.8" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1127.2" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/><rect x="1138.6" y="256" width="9" height="44" rx="2" style="fill:var(--line)"/></g>
+    <g><rect class="pop" x="363.4" y="256" width="9" height="44" rx="2" style="fill:var(--good)" data-on="hit" data-delay="0"/><rect class="pop" x="374.8" y="256" width="9" height="44" rx="2" style="fill:var(--good)" data-on="hit" data-delay="150"/><rect class="pop" x="659.8" y="256" width="9" height="44" rx="2" style="fill:var(--good)" data-on="hit" data-delay="300"/><rect class="pop" x="671.2" y="256" width="9" height="44" rx="2" style="fill:var(--good)" data-on="hit" data-delay="450"/><rect class="pop" x="887.8" y="256" width="9" height="44" rx="2" style="fill:var(--good)" data-on="hit" data-delay="600"/></g>
+    <text x="1150" y="334" text-anchor="end" font-size="24" style="fill:var(--good)" font-weight="600" data-on="hit" data-delay="800">อ่านแค่ชื่อที่น่าจะใช่</text></g>
+  </svg>
+  <div class="spacer"></div>
+  <div class="g2" style="align-items:stretch">
+  <div data-step="3" class="callout warn" style="font-size:22px"><span class="ln" data-on="w1">คำที่ <b>ไม่มีอยู่จริง</b> แพงที่สุดสำหรับ scan (ต้องอ่านจนสุด)</span> <span class="ln" data-on="w2">— แต่ index รู้ได้ทันที</span></div>
+  <div data-step="4" class="callout" style="font-size:17px;line-height:1.45"><b class="ln blk" data-on="tried">ลองแล้ว 5 วิธี · ไม่ไหวที่ 50 req/s</b><span style="display:grid;grid-template-columns:1fr 1fr;column-gap:14px"><span class="ln" data-on="t1">LIKE — ~1.5 req/s</span><span class="ln" data-on="t2">covering index — ~15–20 req/s</span><span class="ln" data-on="t3">FULLTEXT — memory ไม่พอ</span><span class="ln" data-on="t4">ZSCAN ใน Redis — หมดเวลา</span><span class="ln" data-on="t5">search module — ไม่มีค้นกลางคำ</span></span></div>
+</div>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S03 -->
+<section>
+  <div class="eyebrow">ไอเดีย</div>
+  <h2>เหมือน <span style="color:var(--accent)">ดัชนีท้ายหนังสือ</span> — แต่จดชิ้นละ 3 ตัวอักษร</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 420">
+    <g data-step="1" data-keep="2">
+    <text id="w3" x="253" y="80" text-anchor="middle" font-size="64" font-weight="700" data-off="split">บริษัท</text>
+    <g class="m" font-size="40">
+      <g data-on="split" data-from="w3"><rect class="box" x="10" y="20" width="76" height="76" rx="10"/><text x="48" y="73" text-anchor="middle">บ</text></g>
+      <g data-on="split" data-from="w3"><rect class="box" x="92" y="20" width="76" height="76" rx="10"/><text x="130" y="73" text-anchor="middle">ร</text></g>
+      <g data-on="split" data-from="w3"><rect class="bx-a" x="174" y="20" width="76" height="76" rx="10"/><text x="212" y="73" text-anchor="middle">◌ิ</text></g>
+      <g data-on="split" data-from="w3"><rect class="box" x="256" y="20" width="76" height="76" rx="10"/><text x="294" y="73" text-anchor="middle">ษ</text></g>
+      <g data-on="split" data-from="w3"><rect class="bx-a" x="338" y="20" width="76" height="76" rx="10"/><text x="376" y="73" text-anchor="middle">◌ั</text></g>
+      <g data-on="split" data-from="w3"><rect class="box" x="420" y="20" width="76" height="76" rx="10"/><text x="458" y="73" text-anchor="middle">ท</text></g>
+    </g>
+    <text x="512" y="70" font-size="26" font-weight="700" style="fill:var(--accent)" data-on="six">= 6 ตัว</text>
+    <text x="253" y="128" text-anchor="middle" font-size="19" style="fill:var(--accent)" data-on="vowel">สระ / วรรณยุกต์ = 1 ตัว</text>
+    </g><g data-step="2" data-keep="3">
+    <rect id="win1" class="win" x="4" y="14" width="252" height="88" rx="12" data-on="c1" data-off="c2"/>
+    <rect id="win2" class="win" x="86" y="14" width="252" height="88" rx="12" data-on="c2" data-off="c3" data-from="win1"/>
+    <rect id="win3" class="win" x="168" y="14" width="252" height="88" rx="12" data-on="c3" data-off="c4" data-from="win2"/>
+    <rect id="win4" class="win" x="250" y="14" width="252" height="88" rx="12" data-on="c4" data-off="four" data-from="win3"/>
+    <path class="arr" d="M253 145V185" data-on="c1"/>
+    <g class="m" font-size="30">
+      <g id="ch1" data-on="c1" data-from="win1"><rect class="bx-g" x="10" y="195" width="112" height="58" rx="10"/><text x="66" y="235" text-anchor="middle">บริ</text></g>
+      <g data-on="c2" data-from="win2"><rect class="bx-g" x="134" y="195" width="112" height="58" rx="10"/><text x="190" y="235" text-anchor="middle">ริษ</text></g>
+      <g data-on="c3" data-from="win3"><rect class="bx-g" x="258" y="195" width="112" height="58" rx="10"/><text x="314" y="235" text-anchor="middle">◌ิษั</text></g>
+      <g data-on="c4" data-from="win4"><rect class="bx-g" x="382" y="195" width="112" height="58" rx="10"/><text x="438" y="235" text-anchor="middle">ษัท</text></g>
+    </g>
+    <text x="253" y="290" text-anchor="middle" font-size="22" class="mu" data-on="four">"บริษัท" → 4 trigram</text>
+    </g><g data-step="3"><rect class="box" x="600" y="10" width="550" height="400" rx="14"/>
+    <text x="630" y="58" font-size="24" font-weight="700">ดัชนี (rank ของชื่อที่มีชิ้นนั้น)</text>
+    <g font-size="27">
+      <text x="630" y="96" font-size="17" class="mu" data-on="r1">จาก "บริษัท"</text>
+      <g data-on="r1" data-from="ch1"><text x="630" y="122" class="m">บริ</text><text x="700" y="122" class="mu">·········</text><text x="1120" y="122" text-anchor="end" class="m">11, 12, 13 … 36</text></g>
+      <text x="630" y="156" font-size="17" class="mu" data-on="r2">จาก "บ้านนา"</text>
+      <g data-on="r2"><text x="630" y="188" class="m">บ้า</text><text x="700" y="188" font-size="17" style="fill:var(--accent)">ชิ้น ①</text><text x="1120" y="188" text-anchor="end" class="m">32, 33, 44, 49</text></g>
+      <g data-on="r2"><text x="630" y="238" class="m">้าน</text><text x="700" y="238" font-size="17" style="fill:var(--accent)">ชิ้น ②</text><text x="1120" y="238" text-anchor="end" class="m">32, 33, 40–45, 49</text></g>
+      <g data-on="r2"><text x="630" y="288" class="m">านน</text><text x="700" y="288" font-size="17" style="fill:var(--accent)">ชิ้น ③</text><text x="1120" y="288" text-anchor="end" class="m" style="fill:var(--accent)">32, 43</text></g>
+      <g data-on="r2"><text x="630" y="338" class="m">นนา</text><text x="700" y="338" font-size="17" style="fill:var(--accent)">ชิ้น ④</text><text x="1120" y="338" text-anchor="end" class="m" style="fill:var(--accent)">32, 43</text></g>
+      <g data-on="r2"><text x="630" y="384" class="m mu">…</text></g>
+    </g></g><g data-step="4">
+    <text x="10" y="322" font-size="22" font-weight="700" style="fill:var(--accent)" data-on="how1">ตอนค้น</text>
+    <text x="10" y="354" font-size="21" data-on="how1">① แตกคำค้นเป็นชิ้น</text>
+    <text x="10" y="384" font-size="21" data-on="how2">② หาชื่อที่อยู่ในทุก list เริ่มจากอันที่สั้นสุด</text>
+    <text x="10" y="414" font-size="21" data-on="how3">③ อ่านชื่อจริงมาเช็ค (ชิ้นครบ ≠ ติดกัน)</text></g>
+  </svg>
+  <div class="foot"><span>ตัวอย่างจากข้อมูลใน demo</span><span class="pg"></span></div>
+</section>
+
+<!-- S04 codes -->
+<section>
+  <div class="eyebrow">ก่อนเริ่มสร้าง (1/2) · workplace_code</div>
+  <h2>รายชื่อแบ่งเป็น code · index แยก code ละชุด</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 430">
+<g data-step="1">
+<rect class="box" x="10" y="44" width="300" height="70" rx="14"/>
+<text x="160" y="88" text-anchor="middle" font-size="24">อาชีพที่ผู้ใช้เลือก</text>
+<path class="arr draw" d="M314 70L420 46" data-on="c1"/>
+<g data-on="c1"><rect class="bx-a" x="426" y="16" width="440" height="58" rx="12"/><text x="446" y="54" font-size="24" font-weight="700" class="m">code 7</text><text x="560" y="54" font-size="20">รายชื่อบริษัท ≈ 880,000 ชื่อ</text></g>
+<path class="arr draw" d="M314 90L420 120" data-on="c2"/>
+<g data-on="c2"><rect class="box" x="426" y="92" width="440" height="58" rx="12"/><text x="446" y="130" font-size="24" font-weight="700" class="m">code 3</text><text x="560" y="130" font-size="20" class="mu">รายชื่อกลุ่มอื่น</text></g>
+<text x="890" y="72" font-size="19" data-on="lim">1 อาชีพ ใช้ได้หลาย code</text>
+<text x="890" y="102" font-size="18" class="mu" data-on="lim" data-delay="200">(สูงสุด 20 code ต่อการค้น)</text>
+</g>
+<g data-step="2">
+<rect class="bx-a" x="10" y="214" width="220" height="64" rx="14"/><text x="120" y="256" text-anchor="middle" font-size="24">⌕ บ้านนา</text>
+<path class="arr draw" d="M234 236L330 212" data-on="idx"/><path class="arr draw" d="M234 256L330 280" data-on="idx"/>
+<g data-on="idx"><rect class="bx-g" x="336" y="182" width="300" height="56" rx="12"/><text x="356" y="218" font-size="21">index ของ <tspan class="m" font-weight="700">code 7</tspan></text></g>
+<g data-on="idx" data-delay="200"><rect class="bx-g" x="336" y="256" width="300" height="56" rx="12"/><text x="356" y="292" font-size="21">index ของ <tspan class="m" font-weight="700">code 3</tspan></text></g>
+<path class="arr draw" d="M640 210L716 238" data-on="mrg"/><path class="arr draw" d="M640 284L716 256" data-on="mrg"/>
+<g data-on="mrg" data-delay="300"><rect class="box" x="722" y="216" width="150" height="60" rx="12"/><text x="797" y="254" text-anchor="middle" font-size="22" font-weight="700">merge</text></g>
+<path class="arr draw" d="M876 246H930" data-on="mrg" data-delay="500"/>
+<g data-on="mrg" data-delay="600"><rect class="bx-g" x="936" y="216" width="214" height="60" rx="12"/><text x="1043" y="254" text-anchor="middle" font-size="20">ผล · เรียงตามชื่อ</text></g>
+</g>
+<g data-step="3">
+<rect class="bx-w" x="10" y="336" width="1140" height="84" rx="14"/>
+<text x="34" y="368" font-size="19" font-weight="700" style="fill:var(--warn)">ตัวอย่างในสไลด์ต่อจากนี้ = ข้อมูลปลอม</text>
+<text x="34" y="404" font-size="24" class="m" data-on="fake">code 7 = 56 ชื่อ</text>
+<text x="360" y="404" font-size="24" class="m" data-on="fake" data-delay="300">code 3 = 44 ชื่อ</text>
+<text x="686" y="404" font-size="24" font-weight="700" data-on="fake" data-delay="600">รวม 100 ชื่อ</text>
+</g>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S05 redis -->
+<section>
+  <div class="eyebrow">ก่อนเริ่มสร้าง (2/2) · Redis</div>
+  <h2>Redis string = ไบต์เรียงต่อกัน · ใช้แค่ 2 คำสั่ง</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 380">
+<g data-step="1" data-keep="2 3">
+<text x="10" y="30" font-size="20" font-weight="700" class="m">key ตัวอย่าง</text>
+<g data-on="bytes" data-delay="0"><rect class="box" x="10" y="46" width="86" height="64" rx="10"/><text x="53" y="88" text-anchor="middle" font-size="26" class="m">00</text></g>
+<g data-on="bytes" data-delay="60"><rect class="box" x="105" y="46" width="86" height="64" rx="10"/><text x="148" y="88" text-anchor="middle" font-size="26" class="m">00</text></g>
+<g data-on="bytes" data-delay="120"><rect class="box" x="200" y="46" width="86" height="64" rx="10"/><text x="243" y="88" text-anchor="middle" font-size="26" class="m">04</text></g>
+<g data-on="bytes" data-delay="180"><rect class="box" x="295" y="46" width="86" height="64" rx="10"/><text x="338" y="88" text-anchor="middle" font-size="26" class="m">21</text></g>
+<g data-on="bytes" data-delay="240"><rect class="box" x="390" y="46" width="86" height="64" rx="10"/><text x="433" y="88" text-anchor="middle" font-size="26" class="m">00</text></g>
+<g data-on="bytes" data-delay="300"><rect class="box" x="485" y="46" width="86" height="64" rx="10"/><text x="528" y="88" text-anchor="middle" font-size="26" class="m">00</text></g>
+<g data-on="bytes" data-delay="360"><rect class="box" x="580" y="46" width="86" height="64" rx="10"/><text x="623" y="88" text-anchor="middle" font-size="26" class="m">04</text></g>
+<g data-on="bytes" data-delay="420"><rect class="box" x="675" y="46" width="86" height="64" rx="10"/><text x="718" y="88" text-anchor="middle" font-size="26" class="m">2C</text></g>
+<g data-on="bytes" data-delay="480"><rect class="box" x="770" y="46" width="86" height="64" rx="10"/><text x="813" y="88" text-anchor="middle" font-size="26" class="m">00</text></g>
+<g data-on="bytes" data-delay="540"><rect class="box" x="865" y="46" width="86" height="64" rx="10"/><text x="908" y="88" text-anchor="middle" font-size="26" class="m">00</text></g>
+<g data-on="bytes" data-delay="600"><rect class="box" x="960" y="46" width="86" height="64" rx="10"/><text x="1003" y="88" text-anchor="middle" font-size="26" class="m">00</text></g>
+<g data-on="bytes" data-delay="660"><rect class="box" x="1055" y="46" width="86" height="64" rx="10"/><text x="1098" y="88" text-anchor="middle" font-size="26" class="m">07</text></g>
+<text x="53" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="0">0</text>
+<text x="148" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="40">1</text>
+<text x="243" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="80">2</text>
+<text x="338" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="120">3</text>
+<text x="433" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="160">4</text>
+<text x="528" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="200">5</text>
+<text x="623" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="240">6</text>
+<text x="718" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="280">7</text>
+<text x="813" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="320">8</text>
+<text x="908" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="360">9</text>
+<text x="1003" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="400">10</text>
+<text x="1098" y="140" text-anchor="middle" font-size="16" class="m mu" data-on="idx" data-delay="440">11</text>
+<text x="10" y="174" font-size="18" class="mu" data-on="idx">เบอร์ไบต์ นับจาก 0</text>
+</g>
+<g data-step="2">
+<path class="guide draw" d="M10 190H1146" data-on="len"/>
+<text x="10" y="236" font-size="26" class="m" font-weight="700">STRLEN key</text>
+<text x="250" y="236" font-size="26" class="m" font-weight="700" style="fill:var(--accent)" data-on="len" data-delay="400">= 12 byte</text>
+<text x="460" y="234" font-size="19" class="mu" data-on="len" data-delay="700">บอกความยาว · ไม่ต้องดึงค่ามา</text>
+</g>
+<g data-step="3">
+<rect class="win" x="386" y="40" width="379" height="76" rx="12" data-on="rng"/>
+<text x="10" y="300" font-size="26" class="m" font-weight="700">GETRANGE key 4 7</text>
+<text x="330" y="300" font-size="26" class="m" font-weight="700" style="fill:var(--warn)" data-on="res">→ 00 00 04 2C</text>
+<text x="560" y="298" font-size="19" class="mu" data-on="res" data-delay="300">อ่านเฉพาะช่วงที่ขอ · นับรวมไบต์ท้าย</text>
+<text x="10" y="356" font-size="21" style="fill:var(--good)" data-on="fast">⚡ ทั้งสองคำสั่งเร็ว เพราะ Redis ไม่ต้องไล่ดูข้อมูลข้างใน</text>
+</g>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S04 -->
+<section>
+  <div class="eyebrow">ขาสร้าง index (1/5) · ตัวอย่าง code 7</div>
+  <h2>จากชื่อดิบ → posting list</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 470">
+<g data-step="1" transform="translate(10,0)">
+<rect class="box" x="0" y="0" width="565" height="225" rx="14"/>
+<text x="20" y="36" font-size="22" font-weight="700"><tspan style="fill:var(--accent)">①</tspan> normalize</text>
+<g font-size="20">
+<text id="n4a" x="20" y="84" class="m">"␣␣สถานีตำรวจภูธรสมมุติ␣"</text>
+<text x="20" y="114" class="m" style="fill:var(--good)" data-on="trim" data-from="n4a">→ "สถานีตำรวจภูธรสมมุติ"</text>
+<text id="n4b" x="20" y="156" class="m">"SAMPLE TRADING CO., LTD."</text>
+<text x="20" y="186" class="m" style="fill:var(--good)" data-on="lower" data-from="n4b">→ "sample trading co., ltd."</text>
+</g>
+<text x="545" y="210" text-anchor="end" font-size="16" class="mu" data-on="same">ตัดช่องว่างหัวท้าย + ตัวเล็ก · ฝั่งค้นทำเหมือนกัน</text>
+</g>
+<g data-step="2" transform="translate(585,0)">
+<rect class="box" x="0" y="0" width="565" height="225" rx="14"/>
+<text x="20" y="36" font-size="22" font-weight="700"><tspan style="fill:var(--accent)">②</tspan> เรียงชื่อ = rank</text>
+<g font-size="19">
+<text x="20" y="80" class="m mu">rank</text><text x="90" y="80" class="mu">name</text><text x="545" y="80" text-anchor="end" class="m mu">row_id</text>
+<g id="q42" data-off="sort"><text x="90" y="110">บริษัท บ้านนาฟาร์ม จำกัด</text><text x="545" y="110" text-anchor="end" class="m">1057</text></g>
+<g id="q43" data-off="sort"><text x="90" y="138">ร้านนาข้าว</text><text x="545" y="138" text-anchor="end" class="m">1068</text></g>
+<g id="q41" data-off="sort"><text x="90" y="166">sample trading co., ltd.</text><text x="545" y="166" text-anchor="end" class="m" style="fill:var(--accent)">1075</text></g>
+<g id="q40" data-off="sort"><text x="90" y="194">sample trading co., ltd.</text><text x="545" y="194" text-anchor="end" class="m" style="fill:var(--accent)">1074</text></g>
+<g data-on="sort" data-from="q40" data-delay="0"><text x="90" y="110">sample trading co., ltd.</text><text x="545" y="110" text-anchor="end" class="m" style="fill:var(--accent)">1074</text></g>
+<g data-on="sort" data-from="q41" data-delay="120"><text x="90" y="138">sample trading co., ltd.</text><text x="545" y="138" text-anchor="end" class="m" style="fill:var(--accent)">1075</text></g>
+<g data-on="sort" data-from="q42" data-delay="240"><text x="90" y="166">บริษัท บ้านนาฟาร์ม จำกัด</text><text x="545" y="166" text-anchor="end" class="m">1057</text></g>
+<g data-on="sort" data-from="q43" data-delay="360"><text x="90" y="194">ร้านนาข้าว</text><text x="545" y="194" text-anchor="end" class="m">1068</text></g>
+<text x="20" y="110" class="m" data-on="rank" data-delay="0">5</text>
+<text x="20" y="138" class="m" data-on="rank" data-delay="120">6</text>
+<text x="20" y="166" class="m" data-on="rank" data-delay="240">32</text>
+<text x="20" y="194" class="m" data-on="rank" data-delay="360">43</text>
+</g>
+<text x="545" y="216" text-anchor="end" font-size="15" class="mu" data-on="dup">ชื่อซ้ำ → row_id น้อยก่อน · อังกฤษมาก่อนไทย</text>
+</g>
+<g data-step="3" data-keep="4" transform="translate(10,240)">
+<rect class="box" x="0" y="0" width="565" height="225" rx="14"/>
+<text x="20" y="36" font-size="22" font-weight="700"><tspan style="fill:var(--accent)">③</tspan> แตกเป็น trigram</text>
+<text x="545" y="36" text-anchor="end" font-size="16" class="mu">"ร้านนาข้าว" = 10 ตัวอักษร → 8 ชิ้น</text>
+<rect class="box" x="20" y="50" width="46" height="40" rx="8"/><text x="43" y="78" text-anchor="middle" class="m" font-size="22">ร</text>
+<rect class="bx-a" x="71" y="50" width="46" height="40" rx="8"/><text x="94" y="78" text-anchor="middle" class="m" font-size="22">◌้</text>
+<rect class="box" x="122" y="50" width="46" height="40" rx="8"/><text x="145" y="78" text-anchor="middle" class="m" font-size="22">า</text>
+<rect class="box" x="173" y="50" width="46" height="40" rx="8"/><text x="196" y="78" text-anchor="middle" class="m" font-size="22">น</text>
+<rect class="box" x="224" y="50" width="46" height="40" rx="8"/><text x="247" y="78" text-anchor="middle" class="m" font-size="22">น</text>
+<rect class="box" x="275" y="50" width="46" height="40" rx="8"/><text x="298" y="78" text-anchor="middle" class="m" font-size="22">า</text>
+<rect class="box" x="326" y="50" width="46" height="40" rx="8"/><text x="349" y="78" text-anchor="middle" class="m" font-size="22">ข</text>
+<rect class="bx-a" x="377" y="50" width="46" height="40" rx="8"/><text x="400" y="78" text-anchor="middle" class="m" font-size="22">◌้</text>
+<rect class="box" x="428" y="50" width="46" height="40" rx="8"/><text x="451" y="78" text-anchor="middle" class="m" font-size="22">า</text>
+<rect class="box" x="479" y="50" width="46" height="40" rx="8"/><text x="502" y="78" text-anchor="middle" class="m" font-size="22">ว</text>
+<rect id="ww40" class="win" x="16" y="46" width="156" height="48" rx="10" data-on="slide" data-delay="0" data-off="slide" data-off-delay="350"/>
+<rect id="ww41" class="win" x="67" y="46" width="156" height="48" rx="10" data-on="slide" data-delay="350" data-from="ww40" data-off="slide" data-off-delay="700"/>
+<rect id="ww42" class="win" x="118" y="46" width="156" height="48" rx="10" data-on="slide" data-delay="700" data-from="ww41" data-off="slide" data-off-delay="1050"/>
+<rect id="ww43" class="win" x="169" y="46" width="156" height="48" rx="10" data-on="slide" data-delay="1050" data-from="ww42" data-off="slide" data-off-delay="1400"/>
+<rect id="ww44" class="win" x="220" y="46" width="156" height="48" rx="10" data-on="slide" data-delay="1400" data-from="ww43" data-off="slide" data-off-delay="1750"/>
+<rect id="ww45" class="win" x="271" y="46" width="156" height="48" rx="10" data-on="slide" data-delay="1750" data-from="ww44" data-off="slide" data-off-delay="2100"/>
+<rect id="ww46" class="win" x="322" y="46" width="156" height="48" rx="10" data-on="slide" data-delay="2100" data-from="ww45" data-off="slide" data-off-delay="2450"/>
+<rect id="ww47" class="win" x="373" y="46" width="156" height="48" rx="10" data-on="slide" data-delay="2450" data-from="ww46" data-off="slide" data-off-delay="3100"/>
+<g class="m" font-size="22">
+<g data-on="slide" data-delay="120" data-from="ww40"><rect class="box" x="20" y="108" width="120" height="36" rx="8"/><text x="80" y="134" text-anchor="middle">ร้า</text></g>
+<g id="k4c" data-on="slide" data-delay="470" data-from="ww41"><rect class="box" x="153" y="108" width="120" height="36" rx="8"/><text x="213" y="134" text-anchor="middle">้าน</text></g>
+<g id="k4a" data-on="slide" data-delay="820" data-from="ww42"><rect class="box" x="286" y="108" width="120" height="36" rx="8"/><text x="346" y="134" text-anchor="middle">านน</text></g>
+<g id="k4b" data-on="slide" data-delay="1170" data-from="ww43"><rect class="box" x="419" y="108" width="120" height="36" rx="8"/><text x="479" y="134" text-anchor="middle">นนา</text></g>
+<g data-on="slide" data-delay="1520" data-from="ww44"><rect class="box" x="20" y="154" width="120" height="36" rx="8"/><text x="80" y="180" text-anchor="middle">นาข</text></g>
+<g data-on="slide" data-delay="1870" data-from="ww45"><rect class="box" x="153" y="154" width="120" height="36" rx="8"/><text x="213" y="180" text-anchor="middle">าข้</text></g>
+<g data-on="slide" data-delay="2220" data-from="ww46"><rect class="box" x="286" y="154" width="120" height="36" rx="8"/><text x="346" y="180" text-anchor="middle">ข้า</text></g>
+<g data-on="slide" data-delay="2570" data-from="ww47"><rect class="box" x="419" y="154" width="120" height="36" rx="8"/><text x="479" y="180" text-anchor="middle">้าว</text></g>
+</g>
+<text x="545" y="216" text-anchor="end" font-size="15" class="mu">ตัดตามตัวอักษร ไม่ได้ตัดคำ · ซ้ำในชื่อเดียวนับครั้งเดียว</text>
+</g>
+<g data-step="4" transform="translate(585,240)">
+<rect class="box" x="0" y="0" width="565" height="225" rx="14"/>
+<text x="20" y="36" font-size="22" font-weight="700"><tspan style="fill:var(--accent)">④</tspan> posting list ของแต่ละ trigram</text><text x="545" y="36" text-anchor="end" font-size="16" class="mu">code 7</text>
+<g class="m" font-size="21">
+<text x="20" y="86" data-on="heads" data-delay="0" data-from="k4a">านน</text><text x="100" y="86" data-on="lists" data-delay="0">→ 32, 43</text>
+<text x="20" y="122" data-on="heads" data-delay="150" data-from="k4b">นนา</text><text x="100" y="122" data-on="lists" data-delay="150">→ 32, 43</text>
+<text x="20" y="158" data-on="heads" data-delay="300">บ้า</text><text x="100" y="158" data-on="lists" data-delay="300">→ 32, 33, 44, 49</text>
+<text x="20" y="194" data-on="heads" data-delay="450" data-from="k4c">้าน</text><text x="100" y="194" data-on="lists" data-delay="450">→ 32, 33, 40–45, 49</text>
+</g>
+<text x="545" y="86" text-anchor="end" font-size="16" style="fill:var(--accent)" data-on="heads" data-delay="0">ชิ้น ③</text>
+<text x="545" y="122" text-anchor="end" font-size="16" style="fill:var(--accent)" data-on="heads" data-delay="150">ชิ้น ④</text>
+<text x="545" y="158" text-anchor="end" font-size="16" style="fill:var(--accent)" data-on="heads" data-delay="300">ชิ้น ①</text>
+<text x="545" y="194" text-anchor="end" font-size="16" style="fill:var(--accent)" data-on="heads" data-delay="450">ชิ้น ②</text>
+<text x="545" y="216" text-anchor="end" font-size="15" class="mu">rank ของชื่อที่มีชิ้นนั้น เรียงน้อย → มาก</text>
+</g>
+  </svg>
+  <div class="foot"><span class="pg"></span></div>
+</section>
+
+<!-- S05 -->
+<section>
+  <div class="eyebrow">ขาสร้าง index (2/5) · posting list 2 แบบ · demo code 7 (n = 56)</div>
+  <h2>packed หรือ bitmap: เก็บยังไง อ่านกลับยังไง</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 460">
+<text x="22" y="22" font-size="17" class="mu">คำสั่ง / ที่มา</text>
+<text x="332" y="22" font-size="17" class="mu">byte ที่ได้</text>
+<text x="642" y="22" font-size="17" class="mu">แปลงเป็น</text>
+<text x="922" y="22" font-size="17" class="mu">เอาไปทำต่อ</text>
+<g data-step="2">
+<rect class="box" x="10" y="140" width="1140" height="98" rx="12"/>
+<text x="18" y="162" font-size="18" font-weight="700" style="fill:var(--accent)">②</text>
+<text x="42" y="183" font-size="16" class="m">ค่าใน p:านน</text>
+<text x="42" y="205" font-size="16" class="m">(packed, 6 byte)</text>
+<text id="s5pk" x="332" y="194" font-size="16" class="m" style="fill:var(--warn)" data-off="cut">00 00 20 00 00 2B</text>
+<g id="s5p1" data-on="cut" data-from="s5pk"><rect class="bx-w" x="326" y="171" width="96" height="28" rx="6"/><text x="374" y="191" text-anchor="middle" font-size="16" class="m" style="fill:var(--warn)">00 00 20</text></g>
+<g id="s5p2" data-on="cut" data-from="s5pk"><rect class="bx-w" x="440" y="171" width="96" height="28" rx="6"/><text x="488" y="191" text-anchor="middle" font-size="16" class="m" style="fill:var(--warn)">00 00 2B</text></g>
+<text x="332" y="222" font-size="14" class="mu" data-on="cut">3 byte = 1 ชื่อ</text>
+<text id="s5d1" x="642" y="183" font-size="16" style="fill:var(--good)" data-on="dec" data-from="s5p1">0x20 = 32</text>
+<text id="s5d2" x="642" y="205" font-size="16" style="fill:var(--good)" data-on="dec" data-from="s5p2" data-delay="200">0x2B = 43</text>
+<text x="922" y="183" font-size="16" data-on="rk">rank 32, 43</text>
+<text x="922" y="205" font-size="16" data-on="rk" data-delay="150">มีแค่ 2 ชื่อ</text>
+<path class="arr" d="M306 189.0H318"/>
+<path class="arr" d="M616 189.0H628"/>
+<path class="arr" d="M896 189.0H908"/>
+</g>
+<g data-step="1">
+<rect class="box" x="10" y="34" width="1140" height="98" rx="12"/>
+<text x="18" y="56" font-size="18" font-weight="700" style="fill:var(--accent)">①</text>
+<text x="42" y="77" font-size="15" class="m">packed (p:) = 3 byte × count</text>
+<text x="42" y="99" font-size="15" class="m">bitmap (b:) = 56÷8 = 7 byte</text>
+<text x="332" y="88" font-size="16" class="m" style="fill:var(--warn)" data-on="cmp">3 × count ≤ 7 → count ≤ 2</text>
+<text x="642" y="77" font-size="17" style="fill:var(--good)" data-on="res">≤ 2 ชื่อ → packed</text>
+<text x="642" y="99" font-size="17" style="fill:var(--good)" data-on="res" data-delay="200">≥ 3 ชื่อ → bitmap</text>
+<text x="922" y="77" font-size="17" data-on="pick">เลือกแบบที่เล็กกว่า</text>
+<text x="922" y="99" font-size="17" data-on="pick" data-delay="150">ทีละ trigram</text>
+<path class="arr" d="M306 83.0H318"/>
+<path class="arr" d="M616 83.0H628"/>
+<path class="arr" d="M896 83.0H908"/>
+<g class="only-cur">
+<rect class="panel" x="10" y="140" width="1140" height="98" rx="12" data-on="pk"/>
+<text x="30" y="170" font-size="15" font-weight="700" data-on="pk">packed โตตามจำนวนชื่อ</text>
+<text x="30" y="194" font-size="15" style="fill:var(--accent)" data-on="bm">bitmap คงที่ 7 byte</text>
+<text x="30" y="218" font-size="14" style="fill:var(--good)" data-on="res">แท่งที่อยู่ใต้เส้น = packed เล็กกว่า</text>
+<g data-on="pk" data-delay="0"><rect class="bx-g" x="380" y="200.5" width="56" height="13.5" rx="4"/><text x="408" y="195.5" text-anchor="middle" font-size="14" class="m">3 B</text><text x="408" y="231" text-anchor="middle" font-size="14" class="mu">1 ชื่อ</text></g>
+<g data-on="pk" data-delay="200"><rect class="bx-g" x="480" y="187" width="56" height="27" rx="4"/><text x="508" y="182" text-anchor="middle" font-size="14" class="m">6 B</text><text x="508" y="231" text-anchor="middle" font-size="14" class="mu">2 ชื่อ</text></g>
+<g data-on="pk" data-delay="400"><rect class="bx-b" x="580" y="173.5" width="56" height="40.5" rx="4"/><text x="608" y="168.5" text-anchor="middle" font-size="14" class="m">9 B</text><text x="608" y="231" text-anchor="middle" font-size="14" class="mu">3 ชื่อ</text></g>
+<g data-on="pk" data-delay="600"><rect class="bx-b" x="680" y="160" width="56" height="54" rx="4"/><text x="708" y="155" text-anchor="middle" font-size="14" class="m">12 B</text><text x="708" y="231" text-anchor="middle" font-size="14" class="mu">4 ชื่อ</text></g>
+<path class="bmline" d="M360 182.5H770" data-on="bm"/>
+<text x="780" y="187.5" font-size="14" style="fill:var(--accent)" data-on="bm">bitmap = 7 byte เสมอ</text>
+</g>
+</g>
+<g data-step="4">
+<rect class="box" x="10" y="352" width="1140" height="98" rx="12"/>
+<text x="18" y="374" font-size="18" font-weight="700" style="fill:var(--accent)">④</text>
+<text x="42" y="406" font-size="16" class="m">ถ้า บ้า เก็บเป็น packed</text>
+<text x="332" y="381" font-size="14" class="mu" data-on="pk4">packed</text>
+<rect class="bx-w" x="392" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="0"/>
+<rect class="bx-w" x="409" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="60"/>
+<rect class="bx-w" x="426" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="120"/>
+<rect class="bx-w" x="443" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="180"/>
+<rect class="bx-w" x="460" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="240"/>
+<rect class="bx-w" x="477" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="300"/>
+<rect class="bx-w" x="494" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="360"/>
+<rect class="bx-w" x="511" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="420"/>
+<rect class="bx-w" x="528" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="480"/>
+<rect class="bx-w" x="545" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="540"/>
+<rect class="bx-w" x="562" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="600"/>
+<rect class="bx-w" x="579" y="369" width="14" height="14" rx="3" data-on="pk4" data-delay="660"/>
+<text x="332" y="405" font-size="14" class="mu" data-on="bm4">bitmap</text>
+<rect class="bx-g" x="392" y="393" width="14" height="14" rx="3" data-on="bm4" data-delay="0"/>
+<rect class="bx-g" x="409" y="393" width="14" height="14" rx="3" data-on="bm4" data-delay="60"/>
+<rect class="bx-g" x="426" y="393" width="14" height="14" rx="3" data-on="bm4" data-delay="120"/>
+<rect class="bx-g" x="443" y="393" width="14" height="14" rx="3" data-on="bm4" data-delay="180"/>
+<rect class="bx-g" x="460" y="393" width="14" height="14" rx="3" data-on="bm4" data-delay="240"/>
+<rect class="bx-g" x="477" y="393" width="14" height="14" rx="3" data-on="bm4" data-delay="300"/>
+<rect class="bx-g" x="494" y="393" width="14" height="14" rx="3" data-on="bm4" data-delay="360"/>
+<text x="332" y="434" font-size="14" class="m" style="fill:var(--warn)" data-on="pk4">4 ชื่อ × 3 = 12 byte</text>
+<text x="642" y="395" font-size="17" style="fill:var(--good)" data-on="bm4">bitmap = 7 byte</text>
+<text x="642" y="417" font-size="17" style="fill:var(--good)" data-on="bm4" data-delay="200">เล็กกว่า</text>
+<text x="922" y="395" font-size="17" data-on="hot">trigram ยอดฮิต</text>
+<text x="922" y="417" font-size="17" data-on="hot" data-delay="150">ราคาคงที่ 7 byte</text>
+<path class="arr" d="M306 401.0H318"/>
+<path class="arr" d="M616 401.0H628"/>
+<path class="arr" d="M896 401.0H908"/>
+</g>
+<g data-step="3">
+<rect class="box" x="10" y="246" width="1140" height="98" rx="12"/>
+<text x="18" y="268" font-size="18" font-weight="700" style="fill:var(--accent)">③</text>
+<text x="42" y="289" font-size="16" class="m">ค่าใน b:บ้า</text>
+<text x="42" y="311" font-size="16" class="m">(bitmap, 7 byte)</text>
+<g class="m mu" font-size="14" text-anchor="middle"><text x="341.6" y="256">0</text><text x="370.4" y="256">1</text><text x="399.2" y="256">2</text><text x="428" y="256">3</text><text x="456.8" y="256" style="fill:var(--accent)">4</text><text x="485.6" y="256" style="fill:var(--accent)">5</text><text x="514.4" y="256" style="fill:var(--accent)">6</text></g>
+<text x="332" y="271" font-size="16" class="m" style="fill:var(--warn)">00 00 00 00 <tspan id="s5c0">C0</tspan> <tspan id="s5b1">08</tspan> <tspan id="s5b2">40</tspan></text>
+<text id="s5l1" x="332" y="291" font-size="16" class="m" style="fill:var(--warn)" data-on="b1" data-from="s5c0">C0 = <tspan class="one">11</tspan>00 0000 → bit 0,1</text>
+<text id="s5l2" x="332" y="311" font-size="16" class="m" style="fill:var(--warn)" data-on="b2" data-from="s5b1">08 = 0000 <tspan class="one">1</tspan>000 → bit 4</text>
+<text id="s5l3" x="332" y="331" font-size="16" class="m" style="fill:var(--warn)" data-on="b2" data-from="s5b2">40 = 0<tspan class="one">1</tspan>00 0000 → bit 1</text>
+<text x="642" y="271" font-size="16" style="fill:var(--good)" data-on="f">rank = byte × 8 + bit</text>
+<text id="s5f1" x="642" y="291" font-size="16" style="fill:var(--good)" data-on="r1" data-from="s5l1">4×8+0 = 32 · 4×8+1 = 33</text>
+<text id="s5f2" x="642" y="311" font-size="16" style="fill:var(--good)" data-on="r2" data-from="s5l2">5×8+4 = 44</text>
+<text id="s5f3" x="642" y="331" font-size="16" style="fill:var(--good)" data-on="r2" data-from="s5l3">6×8+1 = 49</text>
+<text x="922" y="291" font-size="16" data-on="r1" data-from="s5f1">rank 32, 33</text>
+<text x="922" y="311" font-size="16" data-on="r2" data-from="s5f2">rank 44</text>
+<text x="922" y="331" font-size="16" data-on="r2" data-from="s5f3">rank 49</text>
+<g class="only-cur">
+<rect class="panel" x="10" y="352" width="1140" height="98" rx="12" data-on="seat"/>
+<g data-on="seat">
+<text x="1130" y="370" text-anchor="end" font-size="14" class="mu" data-on="seat">bit 0 = ซ้ายสุด</text>
+<text x="40" y="370" font-size="14"><tspan font-weight="700">ไบต์ 4 = C0</tspan><tspan class="mu"> · rank 32–39</tspan></text>
+<text x="60" y="386" text-anchor="middle" font-size="13" class="m mu">0</text>
+<rect class="bx-a" x="40" y="390" width="40" height="26" rx="6"/>
+<text x="60" y="409" text-anchor="middle" font-size="15" class="m" font-weight="700" style="fill:var(--accent)">1</text>
+<text x="60" y="434" text-anchor="middle" font-size="14" class="m" font-weight="700" style="fill:var(--accent)">32</text>
+<text x="104" y="386" text-anchor="middle" font-size="13" class="m mu">1</text>
+<rect class="bx-a" x="84" y="390" width="40" height="26" rx="6"/>
+<text x="104" y="409" text-anchor="middle" font-size="15" class="m" font-weight="700" style="fill:var(--accent)">1</text>
+<text x="104" y="434" text-anchor="middle" font-size="14" class="m" font-weight="700" style="fill:var(--accent)">33</text>
+<text x="148" y="386" text-anchor="middle" font-size="13" class="m mu">2</text>
+<rect class="box" x="128" y="390" width="40" height="26" rx="6"/>
+<text x="148" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="148" y="434" text-anchor="middle" font-size="14" class="m mu">34</text>
+<text x="192" y="386" text-anchor="middle" font-size="13" class="m mu">3</text>
+<rect class="box" x="172" y="390" width="40" height="26" rx="6"/>
+<text x="192" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="192" y="434" text-anchor="middle" font-size="14" class="m mu">35</text>
+<text x="236" y="386" text-anchor="middle" font-size="13" class="m mu">4</text>
+<rect class="box" x="216" y="390" width="40" height="26" rx="6"/>
+<text x="236" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="236" y="434" text-anchor="middle" font-size="14" class="m mu">36</text>
+<text x="280" y="386" text-anchor="middle" font-size="13" class="m mu">5</text>
+<rect class="box" x="260" y="390" width="40" height="26" rx="6"/>
+<text x="280" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="280" y="434" text-anchor="middle" font-size="14" class="m mu">37</text>
+<text x="324" y="386" text-anchor="middle" font-size="13" class="m mu">6</text>
+<rect class="box" x="304" y="390" width="40" height="26" rx="6"/>
+<text x="324" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="324" y="434" text-anchor="middle" font-size="14" class="m mu">38</text>
+<text x="368" y="386" text-anchor="middle" font-size="13" class="m mu">7</text>
+<rect class="box" x="348" y="390" width="40" height="26" rx="6"/>
+<text x="368" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="368" y="434" text-anchor="middle" font-size="14" class="m mu">39</text>
+</g>
+<g data-on="b2">
+<text x="410" y="370" font-size="14"><tspan font-weight="700">ไบต์ 5 = 08</tspan><tspan class="mu"> · rank 40–47</tspan></text>
+<text x="430" y="386" text-anchor="middle" font-size="13" class="m mu">0</text>
+<rect class="box" x="410" y="390" width="40" height="26" rx="6"/>
+<text x="430" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="430" y="434" text-anchor="middle" font-size="14" class="m mu">40</text>
+<text x="474" y="386" text-anchor="middle" font-size="13" class="m mu">1</text>
+<rect class="box" x="454" y="390" width="40" height="26" rx="6"/>
+<text x="474" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="474" y="434" text-anchor="middle" font-size="14" class="m mu">41</text>
+<text x="518" y="386" text-anchor="middle" font-size="13" class="m mu">2</text>
+<rect class="box" x="498" y="390" width="40" height="26" rx="6"/>
+<text x="518" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="518" y="434" text-anchor="middle" font-size="14" class="m mu">42</text>
+<text x="562" y="386" text-anchor="middle" font-size="13" class="m mu">3</text>
+<rect class="box" x="542" y="390" width="40" height="26" rx="6"/>
+<text x="562" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="562" y="434" text-anchor="middle" font-size="14" class="m mu">43</text>
+<text x="606" y="386" text-anchor="middle" font-size="13" class="m mu">4</text>
+<rect class="bx-a" x="586" y="390" width="40" height="26" rx="6"/>
+<text x="606" y="409" text-anchor="middle" font-size="15" class="m" font-weight="700" style="fill:var(--accent)">1</text>
+<text x="606" y="434" text-anchor="middle" font-size="14" class="m" font-weight="700" style="fill:var(--accent)">44</text>
+<text x="650" y="386" text-anchor="middle" font-size="13" class="m mu">5</text>
+<rect class="box" x="630" y="390" width="40" height="26" rx="6"/>
+<text x="650" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="650" y="434" text-anchor="middle" font-size="14" class="m mu">45</text>
+<text x="694" y="386" text-anchor="middle" font-size="13" class="m mu">6</text>
+<rect class="box" x="674" y="390" width="40" height="26" rx="6"/>
+<text x="694" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="694" y="434" text-anchor="middle" font-size="14" class="m mu">46</text>
+<text x="738" y="386" text-anchor="middle" font-size="13" class="m mu">7</text>
+<rect class="box" x="718" y="390" width="40" height="26" rx="6"/>
+<text x="738" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="738" y="434" text-anchor="middle" font-size="14" class="m mu">47</text>
+</g>
+<g data-on="b2">
+<text x="780" y="370" font-size="14"><tspan font-weight="700">ไบต์ 6 = 40</tspan><tspan class="mu"> · rank 48–55</tspan></text>
+<text x="800" y="386" text-anchor="middle" font-size="13" class="m mu">0</text>
+<rect class="box" x="780" y="390" width="40" height="26" rx="6"/>
+<text x="800" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="800" y="434" text-anchor="middle" font-size="14" class="m mu">48</text>
+<text x="844" y="386" text-anchor="middle" font-size="13" class="m mu">1</text>
+<rect class="bx-a" x="824" y="390" width="40" height="26" rx="6"/>
+<text x="844" y="409" text-anchor="middle" font-size="15" class="m" font-weight="700" style="fill:var(--accent)">1</text>
+<text x="844" y="434" text-anchor="middle" font-size="14" class="m" font-weight="700" style="fill:var(--accent)">49</text>
+<text x="888" y="386" text-anchor="middle" font-size="13" class="m mu">2</text>
+<rect class="box" x="868" y="390" width="40" height="26" rx="6"/>
+<text x="888" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="888" y="434" text-anchor="middle" font-size="14" class="m mu">50</text>
+<text x="932" y="386" text-anchor="middle" font-size="13" class="m mu">3</text>
+<rect class="box" x="912" y="390" width="40" height="26" rx="6"/>
+<text x="932" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="932" y="434" text-anchor="middle" font-size="14" class="m mu">51</text>
+<text x="976" y="386" text-anchor="middle" font-size="13" class="m mu">4</text>
+<rect class="box" x="956" y="390" width="40" height="26" rx="6"/>
+<text x="976" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="976" y="434" text-anchor="middle" font-size="14" class="m mu">52</text>
+<text x="1020" y="386" text-anchor="middle" font-size="13" class="m mu">5</text>
+<rect class="box" x="1000" y="390" width="40" height="26" rx="6"/>
+<text x="1020" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="1020" y="434" text-anchor="middle" font-size="14" class="m mu">53</text>
+<text x="1064" y="386" text-anchor="middle" font-size="13" class="m mu">6</text>
+<rect class="box" x="1044" y="390" width="40" height="26" rx="6"/>
+<text x="1064" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="1064" y="434" text-anchor="middle" font-size="14" class="m mu">54</text>
+<text x="1108" y="386" text-anchor="middle" font-size="13" class="m mu">7</text>
+<rect class="box" x="1088" y="390" width="40" height="26" rx="6"/>
+<text x="1108" y="409" text-anchor="middle" font-size="15" class="m mu">0</text>
+<text x="1108" y="434" text-anchor="middle" font-size="14" class="m mu">55</text>
+</g>
+</g>
+<path class="arr" d="M306 295.0H318"/>
+<path class="arr" d="M616 295.0H628"/>
+<path class="arr" d="M896 295.0H908"/>
+</g>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S06 -->
+<section>
+  <div class="eyebrow">ขาสร้าง index (3/5) · names · off · ids · off กับ ids เก็บเลขตัวละ 4 byte</div>
+  <h2>อยากได้ชื่อของ rank 43 ต้องอ่านอะไรบ้าง</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 450">
+<text x="265" y="20" text-anchor="middle" font-size="14" class="m mu">rank 42</text>
+<text x="471" y="20" text-anchor="middle" font-size="14" font-weight="700" class="m" style="fill:var(--accent)">rank 43</text>
+<text x="677" y="20" text-anchor="middle" font-size="14" class="m mu">rank 44</text>
+<text x="883" y="20" text-anchor="middle" font-size="14" class="m mu">rank 45</text>
+<g data-step="1" data-keep="3">
+<text x="10" y="56" font-size="20" font-weight="700" class="m">off</text>
+<text x="10" y="76" font-size="14" class="mu">จุดเริ่มของชื่อ</text>
+<text x="10" y="92" font-size="14" class="mu">4 byte / ช่อง</text>
+<g data-on="offv" data-delay="0"><rect class="box" x="170" y="32" width="190" height="60" rx="10"/><text x="265" y="60" text-anchor="middle" font-size="20" class="m">2139</text><text x="265" y="81" text-anchor="middle" font-size="14" class="m mu">byte 168</text></g>
+<g data-on="offv" data-delay="150"><rect class="bx-a" x="376" y="32" width="190" height="60" rx="10"/><text x="471" y="60" text-anchor="middle" font-size="20" class="m">2175</text><text x="471" y="81" text-anchor="middle" font-size="14" class="m mu">byte 172</text></g>
+<g data-on="offv" data-delay="300"><rect class="bx-a" x="582" y="32" width="190" height="60" rx="10"/><text x="677" y="60" text-anchor="middle" font-size="20" class="m">2205</text><text x="677" y="81" text-anchor="middle" font-size="14" class="m mu">byte 176</text></g>
+<g data-on="offv" data-delay="450"><rect class="box" x="788" y="32" width="190" height="60" rx="10"/><text x="883" y="60" text-anchor="middle" font-size="20" class="m">2238</text><text x="883" y="81" text-anchor="middle" font-size="14" class="m mu">byte 180</text></g>
+<path class="arr draw" d="M265 92L336 136" data-on="ptr" data-delay="0"/>
+<path class="arr draw" d="M471 92L490 136" style="stroke:var(--accent)" data-on="ptr" data-delay="150"/>
+<path class="arr draw" d="M677 92L619 136" style="stroke:var(--accent)" data-on="ptr" data-delay="300"/>
+<path class="arr draw" d="M883 92L760 136" data-on="ptr" data-delay="450"/>
+<text x="995" y="48" font-size="14" class="m" data-on="rd">GETRANGE off</text>
+<text x="995" y="64" font-size="14" class="m" data-on="rd">172 179</text>
+<text x="995" y="82" font-size="14" class="m" style="fill:var(--warn)" data-on="hx">→ 00 00 08 7F</text>
+<text x="995" y="98" font-size="14" class="m" style="fill:var(--warn)" data-on="hx" data-delay="150">→ 00 00 08 9D</text>
+</g>
+<g data-step="2" data-keep="1">
+<text x="10" y="158" font-size="20" font-weight="700" class="m">names</text>
+<text x="10" y="176" font-size="14" class="mu">ชื่อทุกชื่อต่อกัน</text>
+<text x="10" y="192" font-size="14" class="mu">UTF-8 · 2,919 byte</text>
+<g data-dim="other"><rect class="box" x="170" y="140" width="167" height="46"/><text x="253" y="169" text-anchor="middle" font-size="15" class="mu">…ไก่ตัวอย่าง</text></g>
+<g data-dim="other"><rect class="box" x="337" y="140" width="154" height="46"/><text x="414" y="169" text-anchor="middle" font-size="15">ร้านทองทดสอบ</text></g>
+<g id="n6s"><rect class="bx-a" x="491" y="140" width="128" height="46"/><text x="555" y="169" text-anchor="middle" font-size="15" font-weight="700">ร้านนาข้าว</text></g>
+<g data-dim="other"><rect class="box" x="619" y="140" width="141" height="46"/><text x="690" y="169" text-anchor="middle" font-size="15">ร้านบ้านขนม</text></g>
+<g data-dim="other"><rect class="box" x="760" y="140" width="218" height="46"/><text x="869" y="169" text-anchor="middle" font-size="15">ร้านอาหารตัวอย่าง…</text></g>
+<text x="337" y="205" data-on="rng" text-anchor="middle" font-size="14" class="m mu">2139</text>
+<text x="491" y="205" data-on="rng" text-anchor="middle" font-size="14" font-weight="700" class="m" style="fill:var(--accent)">2175</text>
+<text x="619" y="205" data-on="rng" text-anchor="middle" font-size="14" font-weight="700" class="m" style="fill:var(--accent)">2205</text>
+<text x="760" y="205" data-on="rng" text-anchor="middle" font-size="14" class="m mu">2238</text>
+<text id="n6h" x="380" y="230" font-size="14" class="m" style="fill:var(--warn)" data-on="pull" data-from="n6s">E0 B8 A3 E0 B9 89 …</text>
+<text x="552" y="230" font-size="14" style="fill:var(--good)" data-on="dec6">→ decode UTF-8 →</text>
+<text x="684" y="230" font-size="16" font-weight="700" style="fill:var(--good)" data-on="word" data-from="n6h">"ร้านนาข้าว"</text>
+<text x="995" y="152" font-size="14" class="m" data-on="rng">GETRANGE names</text>
+<text x="995" y="168" font-size="14" class="m" data-on="rng">2175 2204</text>
+<text x="995" y="186" font-size="14" class="m" style="fill:var(--warn)" data-on="pull">→ 30 byte</text>
+</g>
+<g data-step="3">
+<text x="10" y="268" font-size="20" font-weight="700" class="m">ids</text>
+<text x="10" y="286" font-size="14" class="mu">row_id ตาม rank</text>
+<text x="10" y="302" font-size="14" class="mu">4 byte / ช่อง</text>
+<g data-on="idv" data-delay="0"><rect class="box" x="170" y="246" width="190" height="60" rx="10"/><text x="265" y="274" text-anchor="middle" font-size="20" class="m">1071</text><text x="265" y="295" text-anchor="middle" font-size="14" class="m mu">byte 168</text></g>
+<g data-on="idv" data-delay="150"><rect class="bx-a" x="376" y="246" width="190" height="60" rx="10"/><text x="471" y="274" text-anchor="middle" font-size="20" class="m">1068</text><text x="471" y="295" text-anchor="middle" font-size="14" class="m mu">byte 172</text></g>
+<g data-on="idv" data-delay="300"><rect class="box" x="582" y="246" width="190" height="60" rx="10"/><text x="677" y="274" text-anchor="middle" font-size="20" class="m">1072</text><text x="677" y="295" text-anchor="middle" font-size="14" class="m mu">byte 176</text></g>
+<g data-on="idv" data-delay="450"><rect class="box" x="788" y="246" width="190" height="60" rx="10"/><text x="883" y="274" text-anchor="middle" font-size="20" class="m">1073</text><text x="883" y="295" text-anchor="middle" font-size="14" class="m mu">byte 180</text></g>
+<path class="guide" d="M471 96V242" style="stroke-dasharray:6 5" data-on="same"/>
+<text x="995" y="262" font-size="14" class="m" data-on="same">GETRANGE ids</text>
+<text x="995" y="278" font-size="14" class="m" data-on="same">172 175</text>
+<text x="995" y="296" font-size="14" class="m" style="fill:var(--warn)" data-on="same" data-delay="300">→ 00 00 04 2C</text>
+</g>
+<g data-step="4">
+<text x="10" y="356" font-size="18" font-weight="700" class="m">addr</text>
+<text x="10" y="374" font-size="14" class="mu">รหัส 3 ช่อง × 4 byte</text>
+<g data-on="ad" data-delay="0" data-dim="only"><rect class="box" x="170" y="334" width="190" height="44" rx="10"/><text x="265" y="361" text-anchor="middle" font-size="14">ตำบล · อำเภอ · จังหวัด</text></g>
+<g data-on="ad" data-delay="150"><rect class="bx-a" x="376" y="334" width="190" height="44" rx="10"/><text x="471" y="361" text-anchor="middle" font-size="14">ตำบล · อำเภอ · จังหวัด</text></g>
+<g data-on="ad" data-delay="300" data-dim="only"><rect class="box" x="582" y="334" width="190" height="44" rx="10"/><text x="677" y="361" text-anchor="middle" font-size="14">ตำบล · อำเภอ · จังหวัด</text></g>
+<g data-on="ad" data-delay="450" data-dim="only"><rect class="box" x="788" y="334" width="190" height="44" rx="10"/><text x="883" y="361" text-anchor="middle" font-size="14">ตำบล · อำเภอ · จังหวัด</text></g>
+<text x="10" y="416" font-size="18" font-weight="700" class="m">det · doff</text>
+<text x="10" y="434" font-size="14" class="mu">ที่อยู่ละเอียด</text>
+<text x="170" y="422" font-size="15" data-on="det">doff → ช่วงใน det (เลขที่ ซอย ถนน …)</text>
+<text x="520" y="422" font-size="15" class="mu" data-on="det" data-delay="200">แบบเดียวกับ off → names</text>
+<text x="995" y="356" font-size="15" data-on="few">det อ่านแค่</text>
+<text x="995" y="376" font-size="15" data-on="few" data-delay="150">20 แถว</text>
+<text x="995" y="396" font-size="15" data-on="few" data-delay="300">ของหน้าผล</text>
+</g>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S07 -->
+<section>
+  <div class="eyebrow">ขาสร้าง index (4/5) · h · hb</div>
+  <h2>exact_match: คำค้นตรงกับชื่อเต็มไหม</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 370">
+<g data-step="1" data-keep="3">
+<rect class="box" x="10" y="20" width="330" height="50" rx="10"/><text x="175" y="51" text-anchor="middle" font-size="17">"บริษัท บ้านนาฟาร์ม จำกัด"</text>
+<path class="arr draw" d="M344 45H370" data-on="fnv"/>
+<g id="f7" data-on="fnv" data-delay="300"><rect class="bx-a" x="376" y="20" width="180" height="50" rx="10"/><text x="466" y="51" text-anchor="middle" font-size="15" font-weight="700" class="m">FNV-1a 64 bit</text></g>
+<path class="arr draw" d="M560 45H586" data-on="hash"/>
+<g id="h7" data-on="hash" data-from="f7" data-delay="200"><rect class="box" x="592" y="20" width="250" height="50" rx="10"/><text x="717" y="52" text-anchor="middle" font-size="18" class="m" style="fill:var(--warn)"><tspan id="h7t">F6CC</tspan> 54D2 F6A8 0B44</text></g>
+<path class="arr draw" d="M846 45H872" data-on="top"/>
+<text x="880" y="40" font-size="16" style="fill:var(--good)" data-on="top" data-from="h7t" data-delay="200">16 bit แรก = F6CC</text>
+<text x="880" y="64" font-size="16" style="fill:var(--good)" data-on="bkt">= bucket 63180</text>
+<text x="10" y="104" font-size="15" class="mu" data-on="hash" data-delay="600">hash = ลายนิ้วมือของชื่อ · ชื่อเดิมได้เลขเดิมเสมอ</text>
+<text x="10" y="126" font-size="15" class="mu" data-on="dot">ชื่อเดียวกันแต่เติม "." ตัวเดียว → <tspan class="m" style="fill:var(--warn)">053F 8C79 1F8B 651E</tspan></text>
+</g>
+<g data-step="2">
+<text x="10" y="172" font-size="20" font-weight="700" class="m">hb</text>
+<text x="10" y="190" font-size="14" class="mu">จุดเริ่มของแต่ละ bucket</text>
+<text x="10" y="206" font-size="14" class="mu">≈ แถบข้างพจนานุกรม</text>
+<text x="285" y="148" data-on="tabs" data-delay="0" text-anchor="middle" font-size="14" class="m mu">bucket 63179</text>
+<text x="469" y="148" data-on="tabs" data-delay="150" text-anchor="middle" font-size="14" font-weight="700" class="m" style="fill:var(--accent)">bucket 63180</text>
+<text x="653" y="148" data-on="tabs" data-delay="300" text-anchor="middle" font-size="14" class="m mu">bucket 63181</text>
+<text x="837" y="148" data-on="tabs" data-delay="450" text-anchor="middle" font-size="14" class="m mu">bucket 63182</text>
+<rect class="box" x="200" y="156" width="170" height="48" rx="10" data-on="tabs" data-delay="0"/><text x="285" y="187" text-anchor="middle" font-size="20" class="m" data-on="vals" data-delay="0">53</text>
+<rect class="bx-a" x="384" y="156" width="170" height="48" rx="10" data-on="tabs" data-delay="150"/><text x="469" y="187" text-anchor="middle" font-size="20" class="m" data-on="vals" data-delay="150">53</text>
+<rect class="bx-a" x="568" y="156" width="170" height="48" rx="10" data-on="tabs" data-delay="300"/><text x="653" y="187" text-anchor="middle" font-size="20" class="m" data-on="vals" data-delay="300">54</text>
+<rect class="box" x="752" y="156" width="170" height="48" rx="10" data-on="tabs" data-delay="450"/><text x="837" y="187" text-anchor="middle" font-size="20" class="m" data-on="vals" data-delay="450">54</text>
+<path class="arr draw" d="M469 204L645 258" style="stroke:var(--accent)" data-on="ptr7"/>
+<path class="arr draw" d="M653 204L829 258" style="stroke:var(--accent)" data-on="ptr7" data-delay="250"/>
+<text x="950" y="166" font-size="14" class="m" data-on="rd7">GETRANGE hb</text>
+<text x="950" y="182" font-size="14" class="m" data-on="rd7">252720 252727</text>
+<text x="950" y="198" font-size="14" class="m mu" data-on="rd7" data-delay="150">(63180 × 4)</text>
+<text x="950" y="224" font-size="15" style="fill:var(--good)" data-on="ptr7" data-delay="500">→ h[53 … 54)</text>
+</g>
+<g data-step="3" data-keep="2">
+<text x="10" y="290" font-size="20" font-weight="700" class="m">h</text>
+<text x="10" y="308" font-size="14" class="mu">hash ทุกชื่อ เรียงไว้</text>
+<text x="10" y="324" font-size="14" class="mu">55 ช่อง (ชื่อซ้ำนับครั้งเดียว)</text>
+<rect class="box" x="200" y="262" width="170" height="48" rx="10"/><text x="285" y="291" text-anchor="middle" font-size="14" class="m">EF4B EDC0 4FB9 ECF9</text>
+<rect class="box" x="384" y="262" width="170" height="48" rx="10"/><text x="469" y="291" text-anchor="middle" font-size="14" class="m">EF74 F623 D6C9 5B1B</text>
+<rect class="bx-a" x="568" y="262" width="170" height="48" rx="10"/><text x="653" y="291" text-anchor="middle" font-size="14" font-weight="700" class="m" style="fill:var(--warn)">F6CC 54D2 F6A8 0B44</text>
+<rect class="box" x="752" y="262" width="170" height="48" rx="10"/><text x="837" y="291" text-anchor="middle" font-size="14" class="m">FB68 0E16 AE0A 8B8B</text>
+<text x="285" y="326" text-anchor="middle" font-size="14" class="m mu">ช่อง 51</text>
+<text x="469" y="326" text-anchor="middle" font-size="14" class="m mu">ช่อง 52</text>
+<text x="653" y="326" text-anchor="middle" font-size="14" font-weight="700" class="m" style="fill:var(--accent)">ช่อง 53</text>
+<text x="837" y="326" text-anchor="middle" font-size="14" class="m mu">ช่อง 54</text>
+<g class="only-cur"><text x="568" y="350" font-size="15" style="fill:var(--good)" data-on="cmp7" data-from="h7">= hash ที่คำนวณ ✓</text>
+<text x="752" y="350" font-size="15" style="fill:var(--good)" data-on="ex">→ exact_match = true</text></g>
+<text x="950" y="280" font-size="14" class="m" data-on="rd8">GETRANGE h</text>
+<text x="950" y="296" font-size="14" class="m" data-on="rd8">424 431</text>
+<text x="950" y="312" font-size="14" class="m mu" data-on="rd8" data-delay="150">(53 × 8)</text>
+</g>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S10 pointer -->
+<section>
+  <div class="eyebrow">ขาสร้าง index (5/5) · pointer</div>
+  <h2>สลับไปใช้ index ชุดใหม่ โดยคนค้นไม่สะดุด</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 420">
+<g data-step="1">
+<text x="10" y="22" font-size="17" class="mu">ชื่อ key</text>
+<g class="m" font-size="24" data-on="parts">
+<rect class="box" x="10" y="36" width="86" height="54" rx="10"/><text x="53" y="71" text-anchor="middle">wpi</text>
+<rect class="bx-a" x="106" y="36" width="276" height="54" rx="10"/><text x="244" y="71" text-anchor="middle">v1796100000000</text>
+<rect class="bx-w" x="392" y="36" width="60" height="54" rx="10"/><text x="422" y="71" text-anchor="middle">7</text>
+<rect class="box" x="462" y="36" width="130" height="54" rx="10"/><text x="527" y="71" text-anchor="middle">names</text>
+</g>
+<text x="244" y="116" text-anchor="middle" font-size="18" style="fill:var(--accent)" data-on="vlab">version</text>
+<text x="422" y="116" text-anchor="middle" font-size="18" style="fill:var(--warn)" data-on="vlab" data-delay="150">code</text>
+<text x="527" y="116" text-anchor="middle" font-size="16" class="mu" data-on="vlab" data-delay="300">off, ids, p:…, h …</text>
+<text x="660" y="40" font-size="16" class="mu" data-on="vlab" data-delay="500">สร้างรอบถัดไป ได้ชื่อใหม่</text>
+<text x="660" y="71" font-size="21" class="m mu" data-on="vlab" data-delay="500">wpi:v1796186400000:7:names</text>
+</g>
+<g data-step="2">
+<g data-on="ptr"><text x="10" y="182" font-size="26" font-weight="700" class="m">pointer</text><text x="10" y="206" font-size="15" class="mu">key ตัวชี้ · บอกว่าใช้ชุดไหน</text><rect class="box" x="10" y="218" width="300" height="56" rx="10"/></g>
+<text x="160" y="254" text-anchor="middle" font-size="22" class="m" data-on="ptr" data-off="swap">"v1796100000000"</text>
+<text x="160" y="254" text-anchor="middle" font-size="22" font-weight="700" class="m" style="fill:var(--accent)" data-on="swap">"v1796186400000"</text>
+<text x="10" y="306" font-size="17" style="fill:var(--good)" data-on="read">ตอนค้น อ่าน pointer ก่อน</text>
+<path class="arr draw" d="M314 246H400" data-on="ptr" data-delay="300" data-off="swap"/>
+<g data-dim="del"><rect class="box" x="404" y="196" width="350" height="100" rx="12"/><text x="424" y="230" font-size="18" class="mu">ชุดเดิม</text><text x="424" y="266" font-size="18" class="m">wpi:v1796100000000:7:…</text></g>
+<text x="740" y="230" text-anchor="end" font-size="18" font-weight="700" style="fill:var(--bad)" data-on="del">✗ รอ 5 วิ แล้วลบ</text>
+<g data-on="build"><rect class="bx-g" x="790" y="196" width="360" height="100" rx="12"/><text x="810" y="230" font-size="18" style="fill:var(--good)">ชุดใหม่</text><text x="810" y="266" font-size="18" class="m">wpi:v1796186400000:7:…</text></g>
+<path class="arr draw" d="M314 262C420 336 700 336 786 290" style="stroke:var(--accent)" data-on="swap"/>
+</g>
+<g data-step="3">
+<text x="10" y="366" font-size="22" style="fill:var(--good)" data-on="safe">✓ คนค้นไม่เคยเห็นข้อมูลครึ่งๆ กลางๆ</text>
+<text x="10" y="404" font-size="22" style="fill:var(--good)" data-on="fail">✓ สร้างล้มกลางทาง → pointer ยังชี้ชุดเดิม</text>
+<text x="660" y="385" font-size="20" style="fill:var(--warn)" data-on="mem">แลก: ช่วงสลับใช้ memory 2 เท่า</text>
+</g>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S-build-summary -->
+<section data-silent>
+  <div class="eyebrow">ขาสร้าง index · ภาพรวม · ตัวอย่าง code 7 (n = 56)</div>
+  <h2>จากชื่อดิบ ถึงคีย์ใน Redis</h2>
+  <button class="cont" onclick="playFrom(cur + 1)">เล่นต่อ ▶</button>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 520">
+<text x="0" y="16" font-size="15" class="mu">1 · normalize + เรียง → rank</text>
+<text x="340" y="16" font-size="15" class="mu">2 · ตัด trigram</text>
+<text x="470" y="16" font-size="15" class="mu">3 · posting list (rank ทั้ง code)</text>
+<text x="780" y="16" font-size="15" class="mu">4 · เลือกแบบที่เล็กกว่า → เขียนลง Redis</text>
+<rect class="box" x="0" y="50" width="280" height="46" rx="10"/>
+<text x="14" y="79" font-size="16" class="m" style="fill:var(--accent)">32</text>
+<text x="50" y="79" font-size="17">บริษัท บ้านนาฟาร์ม จำกัด</text>
+<rect class="box" x="0" y="130" width="280" height="46" rx="10"/>
+<text x="14" y="159" font-size="16" class="m" style="fill:var(--accent)">33</text>
+<text x="50" y="159" font-size="17">บริษัท บ้านสวน จำกัด</text>
+<rect class="box" x="0" y="210" width="280" height="46" rx="10"/>
+<text x="14" y="239" font-size="16" class="m" style="fill:var(--accent)">43</text>
+<text x="50" y="239" font-size="17">ร้านนาข้าว</text>
+<text x="0" y="290" font-size="14" class="mu">… อีก 53 ชื่อใน code 7</text>
+<path class="arr" d="M282 73C316 73 316 60 346 60"/>
+<path class="arr" d="M282 73C316 73 316 120 346 120"/>
+<path class="arr" d="M282 73C316 73 316 180 346 180"/>
+<path class="arr" d="M282 73C316 73 316 240 346 240"/>
+<path class="arr" d="M282 153C316 153 316 60 346 60"/>
+<path class="arr" d="M282 153C316 153 316 120 346 120"/>
+<path class="arr" d="M282 233C316 233 316 120 346 120"/>
+<path class="arr" d="M282 233C316 233 316 180 346 180"/>
+<path class="arr" d="M282 233C316 233 316 240 346 240"/>
+<path class="arr" style="stroke-dasharray:4 4;opacity:.6" d="M282 73C320 73 320 296 346 296"/>
+<path class="arr" style="stroke-dasharray:4 4;opacity:.6" d="M282 153C320 153 320 296 346 296"/>
+<path class="arr" style="stroke-dasharray:4 4;opacity:.6" d="M282 233C320 233 320 296 346 296"/>
+<rect class="bx-a" x="350" y="40" width="86" height="40" rx="8"/><text x="368" y="66" text-anchor="middle" font-size="18">①</text><text x="406" y="66" text-anchor="middle" font-size="18">บ้า</text>
+<rect class="bx-a" x="350" y="100" width="86" height="40" rx="8"/><text x="368" y="126" text-anchor="middle" font-size="18">②</text><text x="406" y="126" text-anchor="middle" font-size="18">้าน</text>
+<rect class="bx-a" x="350" y="160" width="86" height="40" rx="8"/><text x="368" y="186" text-anchor="middle" font-size="18">③</text><text x="406" y="186" text-anchor="middle" font-size="18">านน</text>
+<rect class="bx-a" x="350" y="220" width="86" height="40" rx="8"/><text x="368" y="246" text-anchor="middle" font-size="18">④</text><text x="406" y="246" text-anchor="middle" font-size="18">นนา</text>
+<rect class="ghostbox" x="350" y="278" width="86" height="36" rx="8"/><text x="393" y="301" text-anchor="middle" font-size="14" class="mu">ชิ้นอื่นๆ</text>
+<path class="arr" d="M438 60H462"/>
+<path class="arr" d="M438 120H462"/>
+<path class="arr" d="M438 180H462"/>
+<path class="arr" d="M438 240H462"/>
+<path class="arr" style="opacity:.6" d="M438 296H462"/>
+<text x="470" y="65" font-size="15" class="m"><tspan class="one">32 33</tspan> 44 49</text>
+<text x="470" y="125" font-size="15" class="m"><tspan class="one">32 33</tspan> 40 41 42 <tspan class="one">43</tspan> 44 45 49</text>
+<text x="470" y="185" font-size="15" class="m"><tspan class="one">32 43</tspan></text>
+<text x="470" y="245" font-size="15" class="m"><tspan class="one">32 43</tspan></text>
+<text x="470" y="301" font-size="14" class="mu">ฟาร์ · สวน · ข้า · …</text>
+<path class="arr" d="M580 60H776"/><text x="744" y="53" text-anchor="middle" font-size="13" class="mu">4 ชื่อ → b</text>
+<path class="arr" d="M712 120H776"/><text x="744" y="113" text-anchor="middle" font-size="13" class="mu">9 ชื่อ → b</text>
+<path class="arr" d="M528 180H776"/><text x="744" y="173" text-anchor="middle" font-size="13" class="mu">2 ชื่อ → p</text>
+<path class="arr" d="M528 240H776"/><text x="744" y="233" text-anchor="middle" font-size="13" class="mu">2 ชื่อ → p</text>
+<text x="590" y="203" font-size="13" class="mu">≤ 2 ชื่อ → packed · ≥ 3 → bitmap</text>
+<rect class="box" x="780" y="35" width="380" height="50" rx="10"/>
+<text x="792" y="55" font-size="14" class="m">wpi:{v}:7:b:บ้า</text><text x="1148" y="55" text-anchor="end" font-size="13" class="mu">bitmap 7 byte</text>
+<text x="792" y="76" font-size="15" class="m" style="fill:var(--accent)">00 00 00 00 C0 08 40</text>
+<rect class="box" x="780" y="95" width="380" height="50" rx="10"/>
+<text x="792" y="115" font-size="14" class="m">wpi:{v}:7:b:้าน</text><text x="1148" y="115" text-anchor="end" font-size="13" class="mu">bitmap 7 byte</text>
+<text x="792" y="136" font-size="15" class="m" style="fill:var(--accent)">00 00 00 00 C0 FC 40</text>
+<rect class="box" x="780" y="155" width="380" height="50" rx="10"/>
+<text x="792" y="175" font-size="14" class="m">wpi:{v}:7:p:านน</text><text x="1148" y="175" text-anchor="end" font-size="13" class="mu">packed 6 byte</text>
+<text x="792" y="196" font-size="15" class="m" style="fill:var(--warn)">00 00 20 00 00 2B</text>
+<rect class="box" x="780" y="215" width="380" height="50" rx="10"/>
+<text x="792" y="235" font-size="14" class="m">wpi:{v}:7:p:นนา</text><text x="1148" y="235" text-anchor="end" font-size="13" class="mu">packed 6 byte</text>
+<text x="792" y="256" font-size="15" class="m" style="fill:var(--warn)">00 00 20 00 00 2B</text>
+<text x="780" y="301" font-size="14" class="mu">ชิ้นอื่นๆ ก็ได้คีย์ p: หรือ b: ของตัวเองแบบเดียวกัน</text>
+<path d="M16 300V455" style="fill:none;stroke:var(--muted);stroke-width:2"/>
+<path class="arr" d="M16 371H36"/>
+<path class="arr" d="M16 413H36"/>
+<path class="arr" d="M16 455H36"/>
+<text x="40" y="340" font-size="14" class="mu">rank เดียวกันนี้ ยังใช้เก็บข้อมูลของแต่ละชื่ออีก 3 อย่าง (ตำแหน่งในคีย์ = rank × ขนาดช่อง)</text>
+<text x="745" y="340" font-size="14" class="mu">คีย์ใน Redis</text>
+<text x="960" y="340" font-size="14" class="mu">เอาไปใช้ตอน</text>
+<rect class="box" x="40" y="352" width="1120" height="38" rx="9"/>
+<text x="52" y="377" font-size="15" font-weight="700">ตัวชื่อ + row_id</text>
+<text x="190" y="377" font-size="13" class="m">rank 43 → off 2175…2205 → names "ร้านนาข้าว" · ids 1068</text>
+<text x="745" y="377" font-size="14" class="m">names · off · ids</text>
+<text x="960" y="377" font-size="14">ค้น: เช็คชื่อ + ส่ง row_id</text>
+<rect class="box" x="40" y="394" width="1120" height="38" rx="9"/>
+<text x="52" y="419" font-size="15" font-weight="700">ที่อยู่</text>
+<text x="190" y="419" font-size="14">rank 43 → รหัสตำบล อำเภอ จังหวัด + เลขที่ ซอย ถนน</text>
+<text x="745" y="419" font-size="14" class="m">addr · det · doff</text>
+<text x="960" y="419" font-size="14">แสดงผล: 20 แถวในหน้า</text>
+<rect class="box" x="40" y="436" width="1120" height="38" rx="9"/>
+<text x="52" y="461" font-size="15" font-weight="700">hash ชื่อเต็ม</text>
+<text x="190" y="461" font-size="14">ชื่อ 32 → FNV-1a 64 บิต → bucket 63180 (16 บิตแรก)</text>
+<text x="745" y="461" font-size="14" class="m">h · hb</text>
+<text x="960" y="461" font-size="14">ค้น: exact_match</text>
+<rect class="bx-g" x="0" y="484" width="1160" height="36" rx="9"/>
+<text x="14" y="508" font-size="15"><tspan font-weight="700">5 · เขียนครบทุกคีย์ ทุก code แล้ว</tspan> → <tspan class="m">SET workplace_index_version {v}</tspan> → การค้นเริ่มใช้ชุดใหม่ · รอ 5 วิ แล้วลบชุดเก่า</text>
+<text x="1148" y="508" text-anchor="end" font-size="13" class="mu">{v} = เวอร์ชันของรอบนี้</text>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S08 -->
+<section>
+  <div class="eyebrow">ขาค้นหา (1/3) · ค้น "บ้านนา" · round 1 = ส่งทุกคำสั่งในครั้งเดียว</div>
+  <h2>รอบแรก: ถามความยาว + เช็คชื่อเต็ม</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 460">
+<text x="22" y="22" font-size="17" class="mu">คำสั่ง / ที่มา</text>
+<text x="332" y="22" font-size="17" class="mu">byte ที่ได้</text>
+<text x="642" y="22" font-size="17" class="mu">แปลงเป็น</text>
+<text x="922" y="22" font-size="17" class="mu">เอาไปทำต่อ</text>
+<g data-step="1">
+<rect class="box" x="10" y="34" width="1140" height="98" rx="12"/>
+<text x="18" y="56" font-size="18" font-weight="700" style="fill:var(--accent)">①</text>
+<text x="42" y="66" font-size="16" class="m">normalize + แตก trigram</text>
+<text id="s8raw" x="42" y="88" font-size="16" class="m">"  บ้านนา "</text>
+<text id="s8w" x="42" y="110" font-size="16" class="m" style="fill:var(--good)" data-on="norm8" data-from="s8raw">→ "บ้านนา"</text>
+<g data-on="tri8" data-from="s8w" data-delay="0"><rect class="bx-w" x="332" y="70" width="60" height="30" rx="6"/><text x="362" y="91" text-anchor="middle" font-size="16" class="m">บ้า</text></g>
+<g data-on="tri8" data-from="s8w" data-delay="150"><rect class="bx-w" x="398" y="70" width="60" height="30" rx="6"/><text x="428" y="91" text-anchor="middle" font-size="16" class="m">้าน</text></g>
+<g data-on="tri8" data-from="s8w" data-delay="300"><rect class="bx-w" x="464" y="70" width="60" height="30" rx="6"/><text x="494" y="91" text-anchor="middle" font-size="16" class="m">านน</text></g>
+<g data-on="tri8" data-from="s8w" data-delay="450"><rect class="bx-w" x="530" y="70" width="60" height="30" rx="6"/><text x="560" y="91" text-anchor="middle" font-size="16" class="m">นนา</text></g>
+<text x="642" y="88" font-size="17" style="fill:var(--good)" data-on="tri8" data-delay="600">4 trigram</text>
+<text x="922" y="77" font-size="17" data-on="short">"นา" สั้นกว่า 3 ตัว</text>
+<text x="922" y="99" font-size="17" data-on="short" data-delay="150">→ ไม่กรอง</text>
+<path class="arr" d="M306 83.0H318"/>
+<path class="arr" d="M616 83.0H628"/>
+<path class="arr" d="M896 83.0H908"/>
+</g>
+<g data-step="2">
+<rect class="box" x="10" y="140" width="1140" height="98" rx="12"/>
+<text x="18" y="162" font-size="18" font-weight="700" style="fill:var(--accent)">②</text>
+<text id="s8c" x="42" y="194" font-size="16" class="m">STRLEN …:7:ids</text>
+<text id="s8v" x="332" y="194" font-size="16" class="m" style="fill:var(--warn)" data-on="len" data-from="s8c">224</text>
+<text x="642" y="194" font-size="17" style="fill:var(--good)" data-on="div" data-from="s8v">224 ÷ 4 = 56 ชื่อ</text>
+<text x="922" y="194" font-size="17" data-on="n8">รู้ n ของ code นี้</text>
+<path class="arr" d="M306 189.0H318"/>
+<path class="arr" d="M616 189.0H628"/>
+<path class="arr" d="M896 189.0H908"/>
+</g>
+<g data-step="4">
+<rect class="box" x="10" y="352" width="1140" height="98" rx="12"/>
+<text x="18" y="374" font-size="18" font-weight="700" style="fill:var(--accent)">④</text>
+<text x="42" y="384" font-size="16" class="m">hash("บ้านนา")</text>
+<text x="42" y="406" font-size="16" class="m" data-on="bk8">→ bucket 30351</text>
+<text x="42" y="428" font-size="16" class="m" data-on="rd9">GETRANGE hb 121404 121411</text>
+<text id="s8h1" x="332" y="395" font-size="16" class="m" style="fill:var(--warn)" data-on="hx9">00 00 00 1A</text>
+<text x="332" y="417" font-size="16" class="m" style="fill:var(--warn)" data-on="hx9" data-delay="150">00 00 00 1A</text>
+<text x="642" y="395" font-size="17" style="fill:var(--good)" data-on="hx9" data-from="s8h1" data-delay="500">hb = 26 … 26</text>
+<text x="642" y="417" font-size="17" style="fill:var(--good)" data-on="empty">ช่วงว่าง</text>
+<rect class="ghostbox" x="715" y="404" width="70" height="18" rx="4" data-on="empty" data-delay="200"/>
+<text x="922" y="395" font-size="17" font-weight="700" style="fill:var(--bad)" data-on="xf">exact_match = false</text>
+<text x="922" y="417" font-size="17" data-on="noh">ไม่ต้องอ่าน h เลย</text>
+<path class="arr" d="M306 401.0H318"/>
+<path class="arr" d="M616 401.0H628"/>
+<path class="arr" d="M896 401.0H908"/>
+</g>
+<g data-step="3">
+<rect class="box" x="10" y="246" width="1140" height="98" rx="12"/>
+<text x="18" y="268" font-size="18" font-weight="700" style="fill:var(--accent)">③</text>
+<text x="42" y="289" font-size="16" class="m">STRLEN p:… และ b:…</text>
+<text x="42" y="311" font-size="16" class="m">ของทุก trigram</text>
+<text id="s8p" x="332" y="289" font-size="16" class="m" style="fill:var(--warn)" data-on="lp">p:านน 6 · p:นนา 6</text>
+<text id="s8b" x="332" y="311" font-size="16" class="m" style="fill:var(--warn)" data-on="lb">b:บ้า 7 · b:้าน 7</text>
+<text x="642" y="289" font-size="17" style="fill:var(--good)" data-on="pc" data-from="s8p">packed: 6 ÷ 3 = 2 ชื่อ</text>
+<text x="642" y="311" font-size="17" style="fill:var(--good)" data-on="lb" data-from="s8b" data-delay="300">bitmap: มี (ไม่รู้จำนวน)</text>
+<text x="922" y="289" font-size="17" data-on="lb" data-delay="700">ไม่มีตัวไหนยาว 0</text>
+<text x="922" y="311" font-size="17" data-on="lb" data-delay="850">→ code นี้ไปต่อ</text>
+<path class="arr" d="M306 295.0H318"/>
+<path class="arr" d="M616 295.0H628"/>
+<path class="arr" d="M896 295.0H908"/>
+<g class="only-cur">
+<rect class="panel" x="10" y="352" width="1140" height="98" rx="12" data-on="zero"/>
+<text x="30" y="380" font-size="15" font-weight="700" data-on="zero">ถ้าค้นคำที่ไม่มีจริง เช่น "ไม่มีชื่อนี้"</text>
+<text x="30" y="408" font-size="16" class="m" style="fill:var(--warn)" data-on="zero" data-delay="200">STRLEN p:ม่ม → 0 · STRLEN b:ม่ม → 0</text>
+<text x="30" y="436" font-size="15" font-weight="700" style="fill:var(--bad)" data-on="cut8">✗ ยาว 0 ทั้งสองแบบ = ไม่มีชื่อไหนมีชิ้นนี้ → ตัด code ทิ้งทันที</text>
+</g>
+</g>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S09 -->
+<section>
+  <div class="eyebrow">ขาค้นหา (2/3) · หาชื่อที่น่าจะใช่</div>
+  <h2>อ่าน list ที่สั้นสุด แล้วกรองด้วย list ที่สั้นรองลงมา</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 460">
+<text x="22" y="22" font-size="17" class="mu">คำสั่ง / ที่มา</text>
+<text x="332" y="22" font-size="17" class="mu">byte ที่ได้</text>
+<text x="642" y="22" font-size="17" class="mu">แปลงเป็น</text>
+<text x="922" y="22" font-size="17" class="mu">เอาไปทำต่อ</text>
+<g data-step="1">
+<rect class="box" x="10" y="34" width="1140" height="98" rx="12"/>
+<text x="18" y="56" font-size="18" font-weight="700" style="fill:var(--accent)">①</text>
+<text x="42" y="77" font-size="16" class="m">เรียง list (code 7)</text>
+<text x="42" y="99" font-size="16" class="m">packed มาก่อน bitmap</text>
+<g id="s9q2" data-off="srt"><rect class="box" x="332" y="66" width="120" height="24" rx="6"/><text x="392" y="83" text-anchor="middle" font-size="14" class="m">b:บ้า</text></g>
+<g id="s9q1" data-off="srt"><rect class="bx-w" x="460" y="66" width="120" height="24" rx="6"/><text x="520" y="83" text-anchor="middle" font-size="14" class="m">p:นนา (2)</text></g>
+<g id="s9q3" data-off="srt"><rect class="box" x="332" y="94" width="120" height="24" rx="6"/><text x="392" y="111" text-anchor="middle" font-size="14" class="m">b:้าน</text></g>
+<g id="s9q0" data-off="srt"><rect class="bx-w" x="460" y="94" width="120" height="24" rx="6"/><text x="520" y="111" text-anchor="middle" font-size="14" class="m">p:านน (2)</text></g>
+<g data-on="srt" data-from="s9q0" data-delay="0"><rect class="bx-w" x="332" y="66" width="120" height="24" rx="6"/><text x="392" y="83" text-anchor="middle" font-size="14" class="m">p:านน (2)</text></g>
+<g data-on="srt" data-from="s9q1" data-delay="120"><rect class="bx-w" x="460" y="66" width="120" height="24" rx="6"/><text x="520" y="83" text-anchor="middle" font-size="14" class="m">p:นนา (2)</text></g>
+<g data-on="srt" data-from="s9q2" data-delay="240" data-dim="two"><rect class="box" x="332" y="94" width="120" height="24" rx="6"/><text x="392" y="111" text-anchor="middle" font-size="14" class="m">b:บ้า</text></g>
+<g data-on="srt" data-from="s9q3" data-delay="360" data-dim="two"><rect class="box" x="460" y="94" width="120" height="24" rx="6"/><text x="520" y="111" text-anchor="middle" font-size="14" class="m">b:้าน</text></g>
+<text x="642" y="88" font-size="17" style="fill:var(--good)" data-on="two">ใช้แค่ 2 อันแรก</text>
+<text x="922" y="77" font-size="17" data-on="two" data-delay="200">ที่เหลือให้ verify</text>
+<text x="922" y="99" font-size="17" data-on="two" data-delay="350">จัดการ</text>
+<path class="arr" d="M306 83.0H318"/>
+<path class="arr" d="M616 83.0H628"/>
+<path class="arr" d="M896 83.0H908"/>
+</g>
+<g data-step="2" data-keep="3">
+<rect class="box" x="10" y="140" width="1140" height="98" rx="12"/>
+<text x="18" y="162" font-size="18" font-weight="700" style="fill:var(--accent)">②</text>
+<text id="s9c2" x="42" y="194" font-size="16" class="m">GETRANGE p:านน 0 5</text>
+<text id="s9h2" x="332" y="194" font-size="16" class="m" style="fill:var(--warn)" data-on="hx2" data-from="s9c2">00 00 20 00 00 2B</text>
+<text id="s9r2" x="642" y="194" font-size="17" style="fill:var(--good)" data-on="rk2" data-from="s9h2">rank 32, 43</text>
+<text x="922" y="194" font-size="17" data-on="rk2" data-delay="300">candidate ชุดแรก</text>
+<path class="arr" d="M306 189.0H318"/>
+<path class="arr" d="M616 189.0H628"/>
+<path class="arr" d="M896 189.0H908"/>
+</g>
+<g data-step="3">
+<rect class="box" x="10" y="246" width="1140" height="98" rx="12"/>
+<text x="18" y="268" font-size="18" font-weight="700" style="fill:var(--accent)">③</text>
+<text id="s9c3" x="42" y="300" font-size="16" class="m">GETRANGE p:นนา 0 5</text>
+<text id="s9h3" x="332" y="300" font-size="16" class="m" style="fill:var(--warn)" data-on="hx3" data-from="s9c3">00 00 20 00 00 2B</text>
+<text x="642" y="289" font-size="17" style="fill:var(--good)" data-on="rk3" data-from="s9h3">rank 32, 43</text>
+<text x="642" y="311" font-size="17" style="fill:var(--good)" data-on="and" data-from="s9r2">∩ [32, 43] = [32, 43]</text>
+<text x="922" y="289" font-size="17" data-on="and" data-delay="300">เหลือ 2 ชื่อ</text>
+<text x="922" y="311" font-size="17" data-on="skip">rank 33, 44, 49 ไม่ถูกอ่านเลย</text>
+<path class="arr" d="M306 295.0H318"/>
+<path class="arr" d="M616 295.0H628"/>
+<path class="arr" d="M896 295.0H908"/>
+</g>
+<g data-step="4">
+<rect class="box" x="10" y="352" width="1140" height="98" rx="12"/>
+<text x="18" y="374" font-size="18" font-weight="700" style="fill:var(--accent)">④</text>
+<text x="42" y="384" font-size="16" class="m">code 3 = bitmap ทั้งหมด</text>
+<text x="42" y="406" font-size="16" class="m">GETRANGE b:บ้า 0 5</text>
+<text x="42" y="428" font-size="16" class="m">GETRANGE b:้าน 2 4</text>
+<text x="332" y="395" font-size="16" class="m" style="fill:var(--warn)" data-on="chk">เช็ค bit ทีละ candidate</text>
+<text x="332" y="417" font-size="16" class="m" style="fill:var(--warn)" data-on="bb">(อ่านแค่ byte 2–4)</text>
+<text x="642" y="395" font-size="17" style="fill:var(--good)" data-on="eight">8 candidate</text>
+<text x="642" y="417" font-size="17" style="fill:var(--good)" data-on="eight" data-delay="150">rank 20, 23, 31, 34–38</text>
+<text x="922" y="406" font-size="17" data-on="eight" data-delay="300">ยังต้อง verify ต่อ</text>
+<path class="arr" d="M306 401.0H318"/>
+<path class="arr" d="M616 401.0H628"/>
+<path class="arr" d="M896 401.0H908"/>
+<g class="only-cur">
+<rect class="panel" x="10" y="246" width="1140" height="98" rx="12" data-on="ba"/>
+<text x="30" y="266" font-size="14" font-weight="700" data-on="ba">code 3 · 44 ชื่อ · bitmap 6 byte (rank 0–47)</text>
+<g data-on="ba">
+<text x="30" y="291" font-size="14" class="m">b:บ้า</text>
+<rect class="box" x="130" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="150" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="170" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="190" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="210" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="230" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="250" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="270" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="294" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="314" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="334" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="354" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="374" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="394" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="414" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="434" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="458" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="478" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="498" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="518" y="279" width="17" height="16" rx="3"/>
+<rect class="bit1" x="538" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="558" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="578" y="279" width="17" height="16" rx="3"/>
+<rect class="bit1" x="598" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="622" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="642" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="662" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="682" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="702" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="722" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="742" y="279" width="17" height="16" rx="3"/>
+<rect class="bit1" x="762" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="786" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="806" y="279" width="17" height="16" rx="3"/>
+<rect class="bit1" x="826" y="279" width="17" height="16" rx="3"/>
+<rect class="bit1" x="846" y="279" width="17" height="16" rx="3"/>
+<rect class="bit1" x="866" y="279" width="17" height="16" rx="3"/>
+<rect class="bit1" x="886" y="279" width="17" height="16" rx="3"/>
+<rect class="bit1" x="906" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="926" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="950" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="970" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="990" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="1010" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="1030" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="1050" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="1070" y="279" width="17" height="16" rx="3"/>
+<rect class="box" x="1090" y="279" width="17" height="16" rx="3"/>
+</g>
+<g data-on="bb">
+<text x="30" y="315" font-size="14" class="m">b:้าน</text>
+<rect class="ghostbox" x="130" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="150" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="170" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="190" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="210" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="230" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="250" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="270" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="294" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="314" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="334" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="354" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="374" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="394" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="414" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="434" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="458" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="478" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="498" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="518" y="303" width="17" height="16" rx="3"/>
+<rect class="bit1" x="538" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="558" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="578" y="303" width="17" height="16" rx="3"/>
+<rect class="bit1" x="598" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="622" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="642" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="662" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="682" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="702" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="722" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="742" y="303" width="17" height="16" rx="3"/>
+<rect class="bit1" x="762" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="786" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="806" y="303" width="17" height="16" rx="3"/>
+<rect class="bit1" x="826" y="303" width="17" height="16" rx="3"/>
+<rect class="bit1" x="846" y="303" width="17" height="16" rx="3"/>
+<rect class="bit1" x="866" y="303" width="17" height="16" rx="3"/>
+<rect class="bit1" x="886" y="303" width="17" height="16" rx="3"/>
+<rect class="bit1" x="906" y="303" width="17" height="16" rx="3"/>
+<rect class="box" x="926" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="950" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="970" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="990" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="1010" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="1030" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="1050" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="1070" y="303" width="17" height="16" rx="3"/>
+<rect class="ghostbox" x="1090" y="303" width="17" height="16" rx="3"/>
+<text x="30" y="336" font-size="13" font-weight="700" class="m" style="fill:var(--accent)">AND →</text>
+<rect class="win" x="454" y="299" width="493" height="24" rx="6"/>
+</g>
+<text x="546.5" y="336" text-anchor="middle" font-size="13" font-weight="700" class="m" style="fill:var(--accent)" data-on="chk" data-delay="0">20</text>
+<text x="606.5" y="336" text-anchor="middle" font-size="13" font-weight="700" class="m" style="fill:var(--accent)" data-on="chk" data-delay="180">23</text>
+<text x="770.5" y="336" text-anchor="middle" font-size="13" font-weight="700" class="m" style="fill:var(--accent)" data-on="chk" data-delay="360">31</text>
+<text x="834.5" y="336" text-anchor="middle" font-size="13" font-weight="700" class="m" style="fill:var(--accent)" data-on="chk" data-delay="540">34</text>
+<text x="854.5" y="336" text-anchor="middle" font-size="13" font-weight="700" class="m" style="fill:var(--accent)" data-on="chk" data-delay="720">35</text>
+<text x="874.5" y="336" text-anchor="middle" font-size="13" font-weight="700" class="m" style="fill:var(--accent)" data-on="chk" data-delay="900">36</text>
+<text x="894.5" y="336" text-anchor="middle" font-size="13" font-weight="700" class="m" style="fill:var(--accent)" data-on="chk" data-delay="1080">37</text>
+<text x="914.5" y="336" text-anchor="middle" font-size="13" font-weight="700" class="m" style="fill:var(--accent)" data-on="chk" data-delay="1260">38</text>
+</g>
+</g>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S10 -->
+<section>
+  <div class="eyebrow">ขาค้นหา (3/3) · verify → หน้าผลลัพธ์</div>
+  <h2>อ่านชื่อจริงเฉพาะ candidate</h2>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 460">
+<text x="22" y="22" font-size="17" class="mu">คำสั่ง / ที่มา</text>
+<text x="332" y="22" font-size="17" class="mu">byte ที่ได้</text>
+<text x="642" y="22" font-size="17" class="mu">แปลงเป็น</text>
+<text x="922" y="22" font-size="17" class="mu">เอาไปทำต่อ</text>
+<g data-step="1">
+<rect class="box" x="10" y="34" width="1140" height="98" rx="12"/>
+<text x="18" y="56" font-size="18" font-weight="700" style="fill:var(--accent)">①</text>
+<text id="s10c" x="42" y="77" font-size="16" class="m">GETRANGE off 128 179</text>
+<text x="42" y="99" font-size="14" class="m">(rank 32–44 · +1 เพื่อหาจุดจบ)</text>
+<text id="s10a" x="332" y="66" font-size="16" class="m" style="fill:var(--warn)" data-on="hx10" data-from="s10c">00 00 05 F7 | 00 00 06 3B</text>
+<text x="332" y="88" font-size="16" class="m" style="fill:var(--warn)" data-on="hx10" data-delay="150">…</text>
+<text id="s10b" x="332" y="110" font-size="16" class="m" style="fill:var(--warn)" data-on="hx10" data-from="s10c" data-delay="300">00 00 08 7F | 00 00 08 9D</text>
+<text x="642" y="55" font-size="17" style="fill:var(--good)" data-on="offs" data-from="s10a">off[32] = 1527</text>
+<text x="642" y="77" font-size="17" style="fill:var(--good)" data-on="offs" data-from="s10a" data-delay="150">off[33] = 1595</text>
+<text x="642" y="99" font-size="17" style="fill:var(--good)" data-on="offs" data-from="s10b" data-delay="300">off[43] = 2175</text>
+<text x="642" y="121" font-size="17" style="fill:var(--good)" data-on="offs" data-from="s10b" data-delay="450">off[44] = 2205</text>
+<text x="922" y="77" font-size="17" data-on="offs" data-delay="700">ได้ช่วง byte</text>
+<text x="922" y="99" font-size="17" data-on="offs" data-delay="850">ของทั้ง 2 ชื่อ</text>
+<path class="arr" d="M306 83.0H318"/>
+<path class="arr" d="M616 83.0H628"/>
+<path class="arr" d="M896 83.0H908"/>
+</g>
+<g data-step="2">
+<rect class="box" x="10" y="140" width="1140" height="98" rx="12"/>
+<text x="18" y="162" font-size="18" font-weight="700" style="fill:var(--accent)">②</text>
+<text x="42" y="183" font-size="16" class="m">GETRANGE names 1527 1594</text>
+<text x="42" y="205" font-size="16" class="m">GETRANGE names 2175 2204</text>
+<text id="s10n1" x="332" y="183" font-size="16" class="m" style="fill:var(--warn)" data-on="nm">68 byte</text>
+<text id="s10n2" x="332" y="205" font-size="16" class="m" style="fill:var(--warn)" data-on="nm" data-delay="150">30 byte</text>
+<text x="642" y="183" font-size="17" style="fill:var(--good)" data-on="nm" data-from="s10n1" data-delay="400">"บริษัท บ้านนาฟาร์ม จำกัด"</text>
+<g data-dim="cut10"><text x="642" y="205" font-size="17" style="fill:var(--good)" data-on="nm" data-from="s10n2" data-delay="550">"ร้านนาข้าว"</text></g>
+<text x="872" y="183" font-size="18" font-weight="700" style="fill:var(--good)" data-on="ok">✓</text>
+<text x="872" y="205" font-size="18" font-weight="700" style="fill:var(--bad)" data-on="ng">✗</text>
+<path class="draw" d="M640 199H731" style="fill:none;stroke:var(--bad);stroke-width:3.5" data-on="cut10"/>
+<text x="922" y="183" font-size="17" data-on="ok" data-delay="200">contains("บ้านนา")</text>
+<text x="922" y="205" font-size="17" data-on="cut10" data-delay="300">ร้านนาข้าวตัดทิ้ง</text>
+<path class="arr" d="M306 189.0H318"/>
+<path class="arr" d="M616 189.0H628"/>
+<path class="arr" d="M896 189.0H908"/>
+</g>
+<g data-step="3">
+<rect class="box" x="10" y="246" width="1140" height="98" rx="12"/>
+<text x="18" y="268" font-size="18" font-weight="700" style="fill:var(--accent)">③</text>
+<text id="s10i" x="42" y="300" font-size="16" class="m">GETRANGE ids 128 175</text>
+<text x="42" y="322" font-size="14" class="mu">อ่านมาพร้อม off ในขั้น ①</text>
+<text id="s10ih" x="332" y="300" font-size="16" class="m" style="fill:var(--warn)" data-on="hx11" data-from="s10i">00 00 04 21 …</text>
+<text x="642" y="300" font-size="17" style="fill:var(--good)" data-on="rid" data-from="s10ih">rank 32 → row_id 1057</text>
+<text x="922" y="284" font-size="17" data-on="c3">รวมกับ code 3</text>
+<rect class="box" x="922" y="296" width="14" height="14" rx="3" data-on="c3" data-delay="200"/>
+<rect class="bx-g" x="939" y="296" width="14" height="14" rx="3" data-on="c3" data-delay="300"/>
+<rect class="box" x="956" y="296" width="14" height="14" rx="3" data-on="c3" data-delay="400"/>
+<rect class="box" x="973" y="296" width="14" height="14" rx="3" data-on="c3" data-delay="500"/>
+<rect class="bx-g" x="990" y="296" width="14" height="14" rx="3" data-on="c3" data-delay="600"/>
+<rect class="bx-g" x="1007" y="296" width="14" height="14" rx="3" data-on="c3" data-delay="700"/>
+<rect class="bx-g" x="1024" y="296" width="14" height="14" rx="3" data-on="c3" data-delay="800"/>
+<rect class="box" x="1041" y="296" width="14" height="14" rx="3" data-on="c3" data-delay="900"/>
+<text x="1062" y="308" font-size="14" style="fill:var(--good)" data-on="c3" data-delay="1000">ผ่าน 4 จาก 8</text>
+<path class="arr" d="M306 295.0H318"/>
+<path class="arr" d="M616 295.0H628"/>
+<path class="arr" d="M896 295.0H908"/>
+</g>
+<g data-step="4">
+<rect class="box" x="10" y="352" width="1140" height="98" rx="12"/>
+<text x="18" y="374" font-size="18" font-weight="700" style="fill:var(--accent)">④</text>
+<text x="42" y="395" font-size="16" class="m">merge ทุก code</text>
+<text x="42" y="417" font-size="16" class="m">เรียง (ชื่อ, code, row_id)</text>
+<text x="332" y="406" font-size="16" class="m" style="fill:var(--warn)" data-on="five">5 ชื่อ</text>
+<text x="642" y="395" font-size="17" style="fill:var(--good)" data-on="page">หน้าละ 20 · ขอ 21</text>
+<text x="642" y="417" font-size="17" style="fill:var(--good)" data-on="page" data-delay="200">has_more = false</text>
+<text x="922" y="406" font-size="17" data-on="page" data-delay="400">ไม่มีหน้าถัดไป</text>
+<path class="arr" d="M306 401.0H318"/>
+<path class="arr" d="M616 401.0H628"/>
+<path class="arr" d="M896 401.0H908"/>
+<g class="only-cur">
+<rect class="panel" x="10" y="246" width="1140" height="98" rx="12" data-on="mrg"/>
+<text x="30" y="268" font-size="16" font-weight="700" data-on="mrg">หน้าผล · เรียงตาม (ชื่อ, code, row_id)</text>
+<text x="30" y="290" font-size="17" data-on="srt10" data-delay="0"><tspan class="m mu">1.</tspan> บริษัท บ้านนาฟาร์ม จำกัด <tspan class="m mu">· code 7 · 1057</tspan></text>
+<text x="30" y="312" font-size="17" data-on="srt10" data-delay="180"><tspan class="m mu">2.</tspan> สถานีอนามัยบ้านนาดี <tspan class="m mu">· code 3 · 1015</tspan></text>
+<text x="30" y="334" font-size="17" data-on="srt10" data-delay="360"><tspan class="m mu">3.</tspan> โรงเรียนบ้านนา <tspan class="m mu">· code 3 · 1001</tspan></text>
+<text x="600" y="290" font-size="17" data-on="srt10" data-delay="540"><tspan class="m mu">4.</tspan> โรงเรียนบ้านนา <tspan class="m mu">· code 3 · 1041</tspan></text>
+<text x="600" y="312" font-size="17" data-on="srt10" data-delay="720"><tspan class="m mu">5.</tspan> โรงเรียนบ้านนาข่า <tspan class="m mu">· code 3 · 1002</tspan></text>
+<text x="600" y="336" font-size="16" style="fill:var(--warn)" data-on="dup">โรงเรียนบ้านนา 2 แถว = row_id ต่างกัน</text>
+</g>
+</g>
+<g data-step="5"><g class="only-cur">
+<rect class="panel" x="10" y="34" width="1140" height="204" rx="12"/>
+<text x="40" y="74" font-size="20" font-weight="700">ทั้งหมดนี้ใช้</text>
+<text x="40" y="128" font-size="40" font-weight="700" class="m" style="fill:var(--accent)" data-on="c39">39 คำสั่ง Redis</text>
+<text x="40" y="168" font-size="19" class="mu" data-on="c39" data-delay="300">ข้อมูลที่รับกลับ ≈ 1.3 KB</text>
+<text x="40" y="200" font-size="17" class="mu" data-on="c39" data-delay="500">แต่ละคำสั่งอ่านแค่ไม่กี่ byte</text>
+<text x="560" y="74" font-size="20" font-weight="700">อ่านชื่อจริง</text>
+<rect class="bx-g grow" x="560" y="92" width="56" height="34" rx="4" data-on="read10"/>
+<text x="628" y="118" font-size="22" font-weight="700" style="fill:var(--good)" data-on="read10">10 ชื่อ</text>
+<rect class="bx-b grow" x="560" y="142" width="560" height="34" rx="4" data-on="like"/>
+<text x="560" y="212" font-size="20" font-weight="600" style="fill:var(--bad)" data-on="like" data-delay="500">LIKE ต้องอ่านทั้ง 100 ชื่อ</text>
+</g></g>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S-search-summary -->
+<section data-silent>
+  <div class="eyebrow">ขาค้น · ภาพรวม · ค้นคำว่า "บ้านนา" ใน code 7 กับ code 3</div>
+  <h2>จากคำค้น ถึงผลลัพธ์</h2>
+  <button class="cont" onclick="playFrom(cur + 1)">เล่นต่อ ▶</button>
+  <div class="spacer"></div>
+  <svg viewBox="0 0 1160 490">
+<text x="0" y="16" font-size="15" class="mu">เริ่ม</text>
+<text x="215" y="16" font-size="15" class="mu">รอบแรก · ถามขนาด</text>
+<text x="485" y="16" font-size="15" class="mu">อ่าน list สั้นสุด 2 อัน</text>
+<text x="735" y="16" font-size="15" class="mu">อ่านชื่อจริงมาเช็ค</text>
+<text x="990" y="16" font-size="15" class="mu">รวมผล + ตอบ</text>
+<text x="215" y="36" font-size="13" class="mu">ทุกคำสั่งของทุก code ส่งพร้อมกัน</text>
+<text x="485" y="36" font-size="13" class="mu">packed มาก่อนเสมอ</text>
+<text x="735" y="36" font-size="13" class="mu">เฉพาะ candidate</text>
+<text x="990" y="36" font-size="13" class="mu">หน้าละ 20 (+1 ดูหน้าถัดไป)</text>
+<rect class="bx-a" x="0" y="50" width="185" height="46" rx="10"/>
+<text x="92" y="81" text-anchor="middle" font-size="22" font-weight="700">บ้านนา</text>
+<text x="92" y="125" text-anchor="middle" font-size="13" class="mu">normalize → ตัดเป็น 4 ชิ้น</text>
+<path class="arr" d="M92 98V108"/>
+<rect class="bx-a" x="37" y="134" width="110" height="32" rx="8"/><text x="62" y="156" text-anchor="middle" font-size="17">①</text><text x="104" y="156" text-anchor="middle" font-size="17">บ้า</text>
+<rect class="bx-a" x="37" y="176" width="110" height="32" rx="8"/><text x="62" y="198" text-anchor="middle" font-size="17">②</text><text x="104" y="198" text-anchor="middle" font-size="17">้าน</text>
+<rect class="bx-a" x="37" y="218" width="110" height="32" rx="8"/><text x="62" y="240" text-anchor="middle" font-size="17">③</text><text x="104" y="240" text-anchor="middle" font-size="17">านน</text>
+<rect class="bx-a" x="37" y="260" width="110" height="32" rx="8"/><text x="62" y="282" text-anchor="middle" font-size="17">④</text><text x="104" y="282" text-anchor="middle" font-size="17">นนา</text>
+<rect class="box" x="0" y="306" width="185" height="52" rx="10"/>
+<text x="10" y="327" font-size="14">ก่อนเริ่ม: GET pointer</text>
+<text x="10" y="347" font-size="13" class="m">→ ใช้คีย์ชุด {v}</text>
+<path class="arr" d="M187 73H211"/>
+<rect class="box" x="215" y="50" width="240" height="46" rx="10"/>
+<text x="227" y="70" font-size="13" class="m">STRLEN 7:ids → 224</text>
+<text x="227" y="88" font-size="13">÷ 4 = n 56 ชื่อ</text>
+<path class="arr" d="M149 150H211"/>
+<path class="arr" d="M149 192H211"/>
+<path class="arr" d="M149 234H211"/>
+<path class="arr" d="M149 276H211"/>
+<rect class="box" x="215" y="133" width="240" height="34" rx="8"/><text x="227" y="155" font-size="13" class="m">① p:0  b:7 → bitmap</text>
+<rect class="box" x="215" y="175" width="240" height="34" rx="8"/><text x="227" y="197" font-size="13" class="m">② p:0  b:7 → bitmap</text>
+<rect class="box" x="215" y="217" width="240" height="34" rx="8"/><text x="227" y="239" font-size="13" class="m">③ p:6  b:0 → packed 2</text>
+<rect class="box" x="215" y="259" width="240" height="34" rx="8"/><text x="227" y="281" font-size="13" class="m">④ p:6  b:0 → packed 2</text>
+<text x="215" y="124" font-size="12" class="mu">STRLEN ทั้ง p: และ b: (ได้ 0 ทั้งคู่ = ตัด code ทิ้ง)</text>
+<rect class="bx-b" x="215" y="306" width="240" height="52" rx="10"/>
+<text x="227" y="326" font-size="13" class="m">GETRANGE 7:hb → 26 … 26</text>
+<text x="227" y="347" font-size="13" style="fill:var(--bad)">ช่วงว่าง → exact_match = false</text>
+<text x="495" y="155" font-size="13" class="mu">ไม่อ่าน (bitmap ยาวกว่า)</text>
+<text x="495" y="197" font-size="13" class="mu">ไม่อ่าน (bitmap ยาวกว่า)</text>
+<path class="arr" d="M457 234H481"/>
+<path class="arr" d="M457 276H481"/>
+<rect class="bx-w" x="485" y="217" width="220" height="34" rx="8"/><text x="495" y="239" font-size="13" class="m">GETRANGE 7:p:านน → 32 43</text>
+<rect class="bx-w" x="485" y="259" width="220" height="34" rx="8"/><text x="495" y="281" font-size="13" class="m">GETRANGE 7:p:นนา → 32 43</text>
+<path class="arr" d="M595 295V304"/>
+<rect class="bx-g" x="485" y="306" width="220" height="52" rx="10"/>
+<text x="495" y="326" font-size="14">อยู่ทั้ง 2 list</text>
+<text x="495" y="347" font-size="14" class="m">candidate 32, 43</text>
+<path class="arr" d="M707 332H720V159H731"/>
+<rect class="box" x="735" y="133" width="215" height="52" rx="10"/>
+<text x="745" y="154" font-size="13" class="m">GETRANGE 7:off · 7:ids</text>
+<text x="745" y="175" font-size="13">rank 32–44 ช่วงเดียว</text>
+<text x="745" y="203" font-size="12" class="m mu">GETRANGE 7:names × 2</text>
+<rect class="bx-g" x="735" y="210" width="215" height="44" rx="10"/>
+<text x="745" y="229" font-size="14">32 บริษัท บ้านนาฟาร์ม จำกัด</text>
+<text x="745" y="247" font-size="12" style="fill:var(--good)">✓ มี บ้านนา · row_id 1057</text>
+<rect class="bx-b" x="735" y="262" width="215" height="44" rx="10"/>
+<text x="745" y="281" font-size="14">43 ร้านนาข้าว</text>
+<text x="745" y="299" font-size="12" style="fill:var(--bad)">✗ ไม่มี บ้านนา (ขาด ①)</text>
+<path class="arr" d="M952 232H966V159H986"/>
+<rect class="box" x="990" y="133" width="160" height="52" rx="10"/>
+<text x="1000" y="154" font-size="14">รวม code 7 + 3</text>
+<text x="1000" y="175" font-size="13">1 + 4 = 5 ชื่อ</text>
+<path class="arr" d="M1070 187V196"/>
+<rect class="box" x="990" y="200" width="160" height="52" rx="10"/>
+<text x="1000" y="221" font-size="13">เรียง ชื่อ · code · row_id</text>
+<text x="1000" y="242" font-size="13">ได้ 5 → ไม่มีหน้าถัดไป</text>
+<path class="arr" d="M1070 254V262"/>
+<rect class="bx-g" x="990" y="266" width="160" height="92" rx="10"/>
+<text x="1000" y="288" font-size="15" font-weight="700">ตอบ 5 แถว</text>
+<text x="1000" y="309" font-size="13">+ ที่อยู่ (addr · det)</text>
+<text x="1000" y="329" font-size="13">exact_match = false</text>
+<text x="1000" y="348" font-size="12" class="mu">→ จอเพิ่มปุ่มพิเศษ</text>
+<rect class="box" x="215" y="384" width="735" height="50" rx="10"/>
+<text x="227" y="405" font-size="14">code 3 (44 ชื่อ) ส่งไปในรอบเดียวกัน · ทุกชิ้นเป็น bitmap ขนาดเท่ากัน → อ่าน b:บ้า ทั้งก้อน</text>
+<text x="227" y="425" font-size="14">+ b:้าน เฉพาะไบต์ที่มี candidate → 8 ชื่อ → อ่านชื่อจริง → ผ่าน 4</text>
+<path class="arr" d="M952 409H1156V159H1153"/>
+<text x="0" y="476" font-size="15">รวม 39 คำสั่ง Redis · อ่านชื่อจริง 10 จาก 100 ชื่อ</text>
+<text x="1160" y="476" text-anchor="end" font-size="14" class="mu">คีย์เต็ม = wpi:{v}:&lt;code&gt;:… · {v} อ่านจาก pointer</text>
+  </svg>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+<!-- S11 -->
+<section>
+  <div class="eyebrow">สรุป</div>
+  <h2>แลกอะไรกับความเร็ว</h2>
+  <div class="spacer"></div>
+  <div class="g3 sum">
+    <div data-step="1" class="card" style="border-color:var(--good)"><div class="ico pop" style="color:var(--good)" data-on="i1">⚡</div><b>ได้</b><span class="ln" data-on="a1">อ่านแค่ชื่อที่น่าจะใช่</span><span class="ln" data-on="b1">คำที่ไม่มีจริง รู้ทันที</span><span class="ex"><span class="ln" data-on="c1">50 req/s พร้อมกัน</span><span class="ln" data-on="c1" data-delay="200" style="color:var(--bad)">วิธีเดิม ✗ รับไม่ไหว</span><span class="ln" data-on="c1" data-delay="400" style="color:var(--good)">วิธีนี้ ✓ · 95% ใน ~0.12 วิ</span></span></div>
+    <div data-step="2" class="card" style="border-color:var(--accent)"><div class="ico pop" style="color:var(--accent)" data-on="i2">⚖</div><b>แลก</b><span class="ln" data-on="a2">memory ใน Redis (~230 MB)</span><span class="ln" data-on="b2">ต้องสร้างใหม่เมื่อข้อมูลเปลี่ยน</span><span class="ex"><span class="ln" data-on="c2">สั่งผ่าน job ใน cronjob</span><span class="ln" data-on="c2" data-delay="200">DEV &lt; 1 นาที · SIT ~8 นาที</span><span class="ln" data-on="c2" data-delay="400">ระหว่างสร้าง ยังค้นชุดเดิมได้</span></span></div>
+    <div data-step="3" class="card" style="border-color:var(--warn)"><div class="ico pop" style="color:var(--warn)" data-on="i3">⚠</div><b>ระวัง</b><span class="ln" data-on="a3">ลำดับผล = รหัสอักขระ</span><span class="ln" data-on="b3">ไม่ใช่พจนานุกรมไทย</span><span class="ex"><span class="ln" data-on="ex3">บริษัท บ้านนาฟาร์ม…</span><span class="ln" data-on="ex3" data-delay="200">สถานีอนามัยบ้านนาดี</span><span class="ln" data-on="ex3" data-delay="400" style="color:var(--warn)">โรงเรียนบ้านนา ← ท้ายๆ</span></span></div>
+  </div>
+  <div class="spacer"></div>
+  <div data-step="4" class="callout big-callout"><span class="ln" data-on="d4">ลองเอง: <b><a href="demo.html?back=16">demo.html</a></b> — กดดูทีละขั้นทั้งตอนสร้างและตอนค้น (ส่งไฟล์ไว้ในกลุ่มแล้ว)</span></div>
+  <div class="foot"><span></span><span class="pg"></span></div>
+</section>
+
+</div>
+
+<div id="hud"></div>
+<div id="nav"><button id="navPrev" title="ก่อนหน้า (←)">‹</button><button id="playBtn" title="เล่นต่อเนื่อง / หยุดชั่วคราว (P)">▶</button><button id="stopBtn" title="หยุด">■</button><div id="segs"></div><div id="seekw"><input id="seek" type="range" min="0" max="1000" value="0" title="ลากเพื่อดูภาพ ณ เวลานั้น"><span id="tm"></span></div><div id="pager"><ul><div></div></ul><span class="now"></span></div><button id="navNext" title="ถัดไป (→)">›</button><button id="themeBtn" title="สลับธีมมืด/สว่าง (T)">☾</button></div>
+<div id="start"><div><b>Workplace search: trigram index</b><br><br>คลิก / กด <b>P</b> = เล่นพร้อมเสียง · ← → = เลื่อนหน้า<br><span style="font-size:17px;color:var(--muted)">ลากแถบเวลา = ดูภาพ ณ จุดนั้น · T = ธีมมืด/สว่าง · F = เต็มจอ · Esc = ปิดหน้านี้โดยไม่เล่นเสียง</span></div></div>
+<audio id="narr" preload="auto"></audio>
+
+<script>document.head.appendChild(Object.assign(document.createElement('script'), { src: 'cues.js?t=' + Date.now() }));</script>
+<script>
+const slides = [...document.querySelectorAll('section')];
+document.querySelectorAll('.draw').forEach(p => p.style.setProperty('--len', p.getTotalLength()));
+const frames = slides.flatMap((sec, si) => {
+  const n = Math.max(0, ...[...sec.querySelectorAll('[data-step]')].map(e => +e.dataset.step));
+  return Array.from({ length: n + 1 }, (_, k) => ({ si, k, n, silent: sec.hasAttribute('data-silent') }));
+});
+const aud = [];
+frames.reduce((a, f, i) => (aud[i] = f.silent ? -1 : a, a + !f.silent), 0);
+const firstFrame = si => frames.findIndex(f => f.si === si);
+const AUDIO_VERSION = 5;
+const clip = i => `audio/${String(aud[i] + 1).padStart(2, '0')}.mp3?v=${AUDIO_VERSION}`;
+const audio = document.getElementById('narr');
+const hud = document.getElementById('hud');
+const start = document.getElementById('start');
+let cur = 0, auto = false, held = false, missing = false;
+
+slides.forEach((s, i) => s.querySelector('.pg').textContent = `${i + 1} / ${slides.length}`);
+
+function fit() {
+  const k = Math.min(innerWidth / 1280, innerHeight / 720);
+  document.getElementById('stage').style.transform = `translate(-50%,-50%) scale(${k})`;
+}
+function status() {
+  const f = frames[cur];
+  const mode = missing ? 'ไม่พบไฟล์เสียง' : held ? (f.silent ? 'หน้าสรุป — กด P หรือ "เล่นต่อ ▶"' : 'พักไป demo — กด P เล่นต่อ') : auto ? '▶ เล่นอยู่' : '❚❚ กด P เพื่อเล่น';
+  hud.textContent = `หน้า ${f.si + 1}/${slides.length}${f.n ? ` · จุด ${f.k}/${f.n}` : ''}  ·  ${mode}`;
+  document.body.classList.toggle('playing', auto);
+  if (typeof syncNav === 'function' && document.getElementById('segs')) syncNav();
+  if (typeof syncSeek === 'function') syncSeek();
+}
+function show(i) {
+  cur = Math.max(0, Math.min(frames.length - 1, i));
+  const f = frames[cur];
+  slides.forEach((s, j) => {
+    s.classList.toggle('on', j === f.si);
+    s.classList.toggle('stepping', j === f.si && f.k > 0);
+    s.querySelectorAll('[data-step]').forEach(e => {
+      e.classList.toggle('cur', j === f.si && +e.dataset.step === f.k);
+      e.classList.toggle('keep', j === f.si && (e.dataset.keep || '').split(' ').includes(String(f.k)));
+    });
+  });
+  const sec = slides[f.si];
+  sec.querySelectorAll('[data-on]').forEach(e => { e.classList.remove('pre'); e.style.transform = ''; });
+  sec.querySelectorAll('[data-off]').forEach(e => e.classList.add('gone'));
+  sec.querySelectorAll('[data-dim]').forEach(e => e.classList.remove('dim'));
+  history.replaceState(null, '', '#' + (f.si + 1));
+  hl(null);
+  status();
+}
+function resetStep() {
+  fired = new Set();
+  hl(null);
+  const f = frames[cur], root = f.k && slides[f.si].querySelector(`[data-step="${f.k}"]`);
+  if (root) {
+    const els = [...root.querySelectorAll('[data-on],[data-off],[data-dim]')];
+    els.forEach(e => { e.style.transition = 'none'; e.classList.toggle('pre', 'on' in e.dataset); e.classList.remove('gone', 'dim'); });
+    root.getBoundingClientRect();
+    els.forEach(e => e.style.transition = '');
+  }
+}
+function playFrame() {
+  resetStep();
+  if (frames[cur].silent) { audio.pause(); auto = false; held = true; status(); return; }
+  missing = false;
+  audio.src = clip(cur);
+  audio.play().catch(() => {});
+}
+function go(i) {
+  held = false;
+  show(i);
+  if (auto) playFrame(); else audio.pause();
+}
+function playFrom(i) {
+  start.style.display = 'none';
+  held = false; auto = true;
+  show(i); playFrame(); status();
+}
+function stopAll() {
+  auto = false; held = false;
+  audio.pause(); if (audio.src) audio.currentTime = 0;
+  hl(null); status(); syncNav();
+}
+function togglePlay() {
+  start.style.display = 'none';
+  if (!auto && frames[cur].silent) { auto = true; go(cur + 1); status(); return; }
+  held = false;
+  if (auto) { auto = false; audio.pause(); }
+  else {
+    auto = true;
+    if (audio.src.endsWith(clip(cur)) && audio.currentTime > 0 && !audio.ended) audio.play();
+    else playFrame();
+  }
+  status();
+}
+audio.addEventListener('ended', () => {
+  if (!auto) return;
+  const f = frames[cur];
+  if (f.k === f.n && slides[f.si].hasAttribute('data-handoff')) { auto = false; held = true; status(); return; }
+  if (cur < frames.length - 1) go(cur + 1); else { auto = false; status(); }
+});
+audio.addEventListener('error', () => { if (audio.src) { missing = true; auto = false; status(); } });
+
+let hlKey = null;
+const flat = s => s.replace(/[\r\n]/g, '').replace(/\t/g, ' ').trim().replace(/ +/g, ' ');
+function hlBox(t, needle) {
+  const s = flat(t.textContent), a = needle.startsWith('^'), z = needle.endsWith('$');
+  const n = needle.slice(a ? 1 : 0, z ? -1 : undefined), ctx = n.replace(/[«»]/g, '');
+  const i = a && z ? (s === ctx ? 0 : -1) : a ? (s.startsWith(ctx) ? 0 : -1) : z ? (s.endsWith(ctx) ? s.length - ctx.length : -1) : s.indexOf(ctx);
+  if (i < 0) return null;
+  const p = n.indexOf('«'), q = n.indexOf('»');
+  if (p < 0 || t.getNumberOfChars() !== s.length) return t.getBBox();
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let k = i + p; k < i + q - 1; k++) {
+    const r = t.getExtentOfChar(k);
+    x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.width); y1 = Math.max(y1, r.y + r.height);
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+function hl(key) {
+  document.querySelectorAll('.hl').forEach(e => e.remove());
+  hlKey = key;
+  if (!key) return 0;
+  const f = frames[cur], sec = slides[f.si];
+  const root = f.k ? sec.querySelector(`[data-step="${f.k}"]`) : sec;
+  const svg = root && (root.closest('svg') || root.querySelector('svg'));
+  if (!svg) return 0;
+  const inv = svg.getScreenCTM().inverse();
+  const boxes = [];
+  const targets = key.split(';').flatMap(raw => {
+    const [, needle, nth] = raw.match(/^(.*?)(?:#(\d+))?$/);
+    const hits = [...root.querySelectorAll('text')].filter(t => !t.closest('.pre, .gone')).map(t => [t, needle, hlBox(t, needle)]).filter(h => h[2]);
+    return nth ? hits.slice(nth - 1, +nth) : hits;
+  });
+  for (const [t, needle, b] of targets) {
+    const m = inv.multiply(t.getScreenCTM());
+    const fs = parseFloat(getComputedStyle(t).fontSize), base = t.getStartPositionOfChar(0).y;
+    const p = new DOMPoint(b.x, base - 0.975 * fs).matrixTransform(m), q = new DOMPoint(b.x + b.width, base + 0.275 * fs).matrixTransform(m);
+    boxes.push({ x0: p.x - 5, y0: p.y, x1: q.x + 5, y1: q.y, part: needle.includes('«') });
+  }
+  for (let merged = true; merged;) {
+    merged = false;
+    for (let i = 0; i < boxes.length && !merged; i++) for (let j = i + 1; j < boxes.length && !merged; j++) {
+      const a = boxes[i], b = boxes[j];
+      if (a.part || b.part || a.x1 < b.x0 || b.x1 < a.x0 || a.y1 + 4 < b.y0 || b.y1 + 4 < a.y0) continue;
+      boxes[i] = { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1), part: false };
+      boxes.splice(j, 1); merged = true;
+    }
+  }
+  for (const b of boxes) {
+    const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    Object.entries({ class: 'hl', x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, rx: 6 }).forEach(([k, v]) => r.setAttribute(k, v));
+    svg.appendChild(r);
+  }
+  return boxes.length;
+}
+function onTime() {
+  syncSeek();
+  const list = window.CUES?.[aud[cur]];
+  if (!list || !audio.duration) return;
+  const at = audio.currentTime + 0.3;
+  let key = hlKey, moved = false;
+  for (const [frac, k] of list) {
+    if (frac * audio.duration > at) break;
+    const parts = k.split(';'), needles = parts.filter(p => p[0] !== '!');
+    for (const a of parts.filter(p => p[0] === '!')) if (!fired.has(a)) { fired.add(a); act(a.slice(1)); moved = true; }
+    if (needles.length) key = needles.join(';');
+  }
+  if (key === hlKey) return;
+  if (!moved) { hl(key); return; }
+  const c = cur;
+  hlKey = key;
+  setTimeout(() => { if (cur === c && hlKey === key) hl(key); }, 1200);
+}
+audio.addEventListener('timeupdate', onTime);
+audio.addEventListener('seeked', onTime);
+audio.addEventListener('loadedmetadata', syncSeek);
+const seek = document.getElementById('seek'), tm = document.getElementById('tm');
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const loaded = () => audio.src.endsWith(clip(cur)) && audio.duration > 0;
+let dragging = false;
+function syncSeek() {
+  const f = frames[cur];
+  seek.disabled = f.silent;
+  if (f.silent) { seek.value = 0; tm.textContent = 'ไม่มีเสียง'; return; }
+  if (!loaded()) { if (!dragging) seek.value = 1000; tm.textContent = 'ภาพจบ'; return; }
+  if (!dragging) seek.value = 1000 * audio.currentTime / audio.duration;
+  tm.textContent = `${mmss(audio.currentTime)} / ${mmss(audio.duration)}`;
+}
+function seekTo(v) {
+  const t = v / 1000 * audio.duration;
+  if (t < audio.currentTime - 0.05) resetStep();
+  audio.currentTime = Math.min(t, audio.duration - 0.05);
+}
+seek.addEventListener('input', () => {
+  dragging = true;
+  start.style.display = 'none';
+  if (auto || !audio.paused) { auto = false; audio.pause(); status(); }
+  if (loaded()) return seekTo(+seek.value);
+  held = false; missing = false;
+  resetStep();
+  audio.src = clip(cur);
+  audio.addEventListener('loadedmetadata', () => seekTo(+seek.value), { once: true });
+});
+seek.addEventListener('change', () => { dragging = false; seek.blur(); syncSeek(); });
+let fired = new Set();
+function act(k) {
+  const c = cur, f = frames[cur], root = f.k ? slides[f.si].querySelector(`[data-step="${f.k}"]`) : slides[f.si];
+  const run = fired, later = (ms, fn) => ms ? setTimeout(() => { if (cur === c && fired === run) fn(); }, ms) : fn();
+  root.querySelectorAll(`[data-off~="${k}"]`).forEach(e => later(+e.dataset.offDelay || 0, () => e.classList.add('gone')));
+  root.querySelectorAll(`[data-on~="${k}"]`).forEach(e => later(+e.dataset.delay || 0, () => flyIn(e)));
+  root.querySelectorAll(`[data-dim~="${k}"]`).forEach(e => e.classList.add('dim'));
+}
+function flyIn(el) {
+  const src = el.dataset.from && document.getElementById(el.dataset.from);
+  if (!src) { el.classList.remove('pre'); return; }
+  el.style.transition = 'none';
+  el.classList.remove('pre');
+  const a = src.getBoundingClientRect(), b = el.getBoundingClientRect(), k = b.width / el.getBBox().width;
+  el.style.transform = `translate(${(a.x + a.width / 2 - b.x - b.width / 2) / k}px,${(a.y + a.height / 2 - b.y - b.height / 2) / k}px) scale(${Math.max(.3, Math.min(2, a.width / b.width))})`;
+  el.getBoundingClientRect();
+  el.style.transition = '';
+  el.style.transform = '';
+}
+
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(k)) { e.preventDefault(); start.style.display = 'none'; go(cur + 1); }
+  else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(k)) { e.preventDefault(); go(cur - 1); }
+  else if (k === 'Home') go(0);
+  else if (k === 'p' || k === 'P') togglePlay();
+  else if (k === 'f' || k === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  else if (k === 'Escape') start.style.display = 'none';
+  else if (k === 't' || k === 'T') toggleTheme();
+});
+
+const pagerList = document.querySelector('#pager ul div');
+pagerList.innerHTML = slides.map((s, i) => `<li data-i="${i}"><span>${i + 1}</span>${(s.querySelector('h1,h2').textContent || '').replace(/\s+/g, ' ').trim()}</li>`).join('');
+pagerList.onclick = e => { const li = e.target.closest('li'); if (li) { start.style.display = 'none'; go(firstFrame(+li.dataset.i)); } };
+document.getElementById('navPrev').onclick = () => go(cur - 1);
+document.getElementById('navNext').onclick = () => { start.style.display = 'none'; go(cur + 1); };
+function syncNav() {
+  const f = frames[cur];
+  document.querySelector('#pager .now').textContent = `${f.si + 1} / ${slides.length}`;
+  pagerList.querySelectorAll('li').forEach((li, i) => li.classList.toggle('on', i === f.si));
+  document.getElementById('navPrev').disabled = cur === 0;
+  document.getElementById('navNext').disabled = cur === frames.length - 1;
+  document.getElementById('playBtn').textContent = auto ? '❚❚' : '▶';
+  const first = firstFrame(f.si);
+  document.getElementById('segs').innerHTML = Array.from({ length: f.n + 1 }, (_, k) =>
+    `<button data-f="${first + k}" class="${k === f.k ? 'on' : ''} ${k === f.k && auto ? 'live' : ''}" title="เล่นตั้งแต่ช่วงนี้">${k === 0 ? 'ภาพรวม' : k}</button>`).join('');
+}
+document.getElementById('segs').onclick = e => { const b = e.target.closest('button'); if (b) playFrom(+b.dataset.f); };
+document.getElementById('playBtn').onclick = () => { togglePlay(); syncNav(); };
+document.getElementById('stopBtn').onclick = stopAll;
+
+function isDark() { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; }
+function syncThemeBtn() { const b = document.getElementById('themeBtn'); if (b) b.textContent = isDark() ? '☀' : '☾'; }
+function toggleTheme() { const t = isDark() ? 'light' : 'dark'; document.documentElement.dataset.theme = t; localStorage.setItem('trigram-theme', t); syncThemeBtn(); }
+document.getElementById('themeBtn').onclick = toggleTheme;
+syncThemeBtn();
+
+start.addEventListener('click', () => { go(0); togglePlay(); });
+addEventListener('resize', fit);
+let idleT;
+const wake = () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add('idle'), 2500); };
+['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, wake));
+wake();
+fit();
+const startSlide = (parseInt(location.hash.slice(1), 10) || 1) - 1;
+show(Math.max(0, firstFrame(Math.min(startSlide, slides.length - 1))));
+if (startSlide > 0) start.style.display = 'none';
+</script>
+</body>
+</html>

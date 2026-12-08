@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo: trigram index ใน Redis</title>
+<script>(function(){var t=localStorage.getItem('trigram-theme');if(t)document.documentElement.dataset.theme=t;})();</script>
+<style>
+:root{
+  --bg:#f7f6f2; --surface:#ffffff; --ink:#1d1d1b; --muted:#6b6a65; --line:#e3e1da;
+  --bad:#c2410c; --bad-soft:#fde8dc; --good:#15803d; --good-soft:#dcf3e3;
+  --accent:#1d4ed8; --accent-soft:#e0e8fb; --code:#f1efe8; --warn:#a16207; --warn-soft:#fdf3d7;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Thai","Leelawadee UI","Tahoma",system-ui,sans-serif}
+code,.mono{font-family:"JetBrains Mono",Consolas,"Cascadia Mono",monospace;font-size:.9em}
+code{background:var(--code);padding:1px 6px;border-radius:5px}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0;z-index:2}
+header h1{font-size:19px;margin:0;flex:1}
+.tabs button,.btn{font:inherit;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:7px 14px;border-radius:9px;cursor:pointer}
+.tabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.btn:disabled{opacity:.4;cursor:default}
+main{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:16px;padding:16px 20px 90px;max-width:1500px;margin:0 auto}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.eyebrow{font:600 12px Consolas,monospace;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+h2{font-size:23px;margin:4px 0 10px}
+.why{border-left:4px solid var(--accent);background:var(--accent-soft);padding:10px 14px;border-radius:0 10px 10px 0;margin:12px 0}
+.why.warn{border-color:var(--warn);background:var(--warn-soft)}
+.why b{display:block;font-size:13px;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);background:var(--code);position:sticky;top:0}
+tr.hit td{background:var(--good-soft)} tr.miss td{background:var(--bad-soft)} tr.dim td{color:var(--muted)} tr.sel td{background:var(--accent-soft)}
+.scroll{max-height:440px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.units{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+.u{min-width:42px;text-align:center;border:1px solid var(--line);border-radius:7px;padding:4px 4px 2px;background:var(--surface)}
+.u b{display:block;font-size:22px;font-weight:500;line-height:1.3}
+.u small{font:11px Consolas,monospace;color:var(--muted)}
+.u.mark{background:var(--accent-soft);border-color:var(--accent)}
+.u.on{background:var(--good-soft);border-color:var(--good)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chip{white-space:nowrap;font:14px Consolas,monospace;padding:3px 9px;border-radius:999px;background:var(--code);border:1px solid var(--line)}
+.chip.p{background:var(--accent-soft);border-color:var(--accent)} .chip.b{background:var(--warn-soft);border-color:var(--warn)}
+.chip.miss{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)} .chip.good{background:var(--good-soft);border-color:var(--good)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.bits{font:13px Consolas,monospace;letter-spacing:1px;word-break:break-all}
+.bits i{font-style:normal;color:var(--good);font-weight:700}
+.log{font:12.5px/1.5 Consolas,monospace;max-height:520px;overflow:auto}
+.log div{padding:3px 0;border-bottom:1px dashed var(--line);display:flex;gap:8px}
+.log div span:first-child{flex:1;word-break:break-all}
+.log div span:last-child{color:var(--muted);white-space:nowrap}
+.log .new{background:var(--warn-soft)}
+.stat{display:flex;gap:10px;margin-top:12px}
+.stat div{flex:1;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stat b{display:block;font:700 22px Consolas,monospace}
+.stat small{color:var(--muted)}
+.controls{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:10px 20px;display:flex;gap:10px;align-items:center;z-index:2}
+.controls .pos{font:14px Consolas,monospace;color:var(--muted);min-width:90px}
+.controls .dots{display:flex;gap:4px;flex:1}
+.controls .dots span{flex:1;height:6px;border-radius:3px;background:var(--line);cursor:pointer}
+.controls .dots span.on{background:var(--accent)}
+.searchbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.searchbar input[type=text]{font:inherit;font-size:18px;padding:7px 12px;border:1px solid var(--line);border-radius:9px;min-width:260px}
+.searchbar label{font-size:14px;color:var(--muted)}
+.presets{display:flex;gap:6px;flex-wrap:wrap}
+.presets button{color:var(--ink);font:13px inherit;border:1px dashed var(--line);background:transparent;border-radius:999px;padding:3px 10px;cursor:pointer}
+select{font:inherit;padding:5px 8px;border-radius:8px;border:1px solid var(--line);max-width:100%}
+.muted{color:var(--muted)}
+.ok{color:var(--good);font-weight:700} .no{color:var(--bad);font-weight:700}
+@media (max-width:1000px){main{grid-template-columns:1fr}}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --bg:#16171a; --surface:#1f2125; --ink:#ecebe6; --muted:#9a998f; --line:#33353b; --bad:#fb923c; --bad-soft:#3a2418; --good:#4ade80; --good-soft:#15301f; --accent:#7aa2ff; --accent-soft:#1d2741; --code:#27292e; --warn:#facc15; --warn-soft:#3a3214; } }
+:root[data-theme="dark"]{ --bg:#16171a; --surface:#1f2125; --ink:#ecebe6; --muted:#9a998f; --line:#33353b; --bad:#fb923c; --bad-soft:#3a2418; --good:#4ade80; --good-soft:#15301f; --accent:#7aa2ff; --accent-soft:#1d2741; --code:#27292e; --warn:#facc15; --warn-soft:#3a3214; }
+a{color:var(--accent)}
+input,select{background:var(--surface);color:var(--ink)}
+.gloss{margin:0 0 14px;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.gloss summary{cursor:pointer;font-weight:600;font-size:15px}
+.gloss dl{margin:6px 0 0;font-size:13px}
+.gloss dt{margin-top:7px}
+.gloss dt code{color:var(--accent);font-weight:700}
+.gloss dt i{color:var(--muted);margin-left:6px}
+.gloss dd{margin:1px 0 0 0;color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Demo: workplace search ด้วย trigram index <span class="muted" style="font-size:14px">· ข้อมูลปลอม 100 ชื่อ · จำลองหลักการเดียวกับระบบจริง</span></h1>
+  <div class="tabs"><button id="tBuild" class="on">1 · Build index</button> <button id="tSearch">2 · Search</button></div> <button class="btn" id="themeBtn" title="สลับธีมมืด/สว่าง">☾</button> <a class="btn primary" id="backToDeck" style="display:none;text-decoration:none">← กลับไปสไลด์</a>
+</header>
+<main>
+  <section class="panel" id="stage"></section>
+  <aside class="panel" id="side"></aside>
+</main>
+<div class="controls">
+  <button class="btn" id="prev">← ย้อน</button>
+  <button class="btn primary" id="next">ถัดไป →</button>
+  <span class="pos" id="pos"></span>
+  <div class="dots" id="dots"></div>
+  <span class="muted" style="font-size:13px">ปุ่มลูกศร ← → ก็ได้</span>
+</div>
+
+<script id="core">
+const DATA = [
+  [3,'โรงเรียนบ้านนา'],[3,'โรงเรียนบ้านนาข่า'],[3,'โรงเรียนบ้านบิง'],[3,'โรงเรียนวัดสมมุติ'],[3,'โรงเรียนวัดทดสอบ'],
+  [3,'โรงเรียนอนุบาลตัวอย่าง'],[3,'โรงเรียนเทศบาล 1 ทดสอบ'],[3,'มหาวิทยาลัยสมมุติ'],[3,'มหาวิทยาลัยราชภัฏตัวอย่าง'],[3,'วิทยาลัยเทคนิคทดสอบ'],
+  [3,'โรงพยาบาลสมมุติ'],[3,'โรงพยาบาลชุมชนตัวอย่าง'],[3,'โรงพยาบาลส่งเสริมสุขภาพตำบลบ้านทดสอบ'],[3,'  สถานีตำรวจภูธรสมมุติ '],[3,'สถานีอนามัยบ้านนาดี'],
+  [3,'กรมทดสอบระบบ'],[3,'กรมตัวอย่างการค้า'],[3,'กรมสมมุติการเกษตร'],[3,'กองบัญชาการตัวอย่าง'],[3,'สำนักงานเขตทดสอบ'],
+  [3,'สำนักงานเขตตัวอย่าง'],[3,'สำนักงานที่ดินจังหวัดสมมุติ'],[3,'เทศบาลตำบลบ้านทดสอบ'],[3,'องค์การบริหารส่วนตำบลนาตัวอย่าง'],[3,'ที่ว่าการอำเภอสมมุติ'],
+  [3,'ศาลจังหวัดตัวอย่าง'],[3,'การไฟฟ้าส่วนภูมิภาคสาขาทดสอบ'],[3,'การประปาส่วนภูมิภาคสาขาตัวอย่าง'],[3,'ไปรษณีย์ทดสอบ'],[3,'ด่านศุลกากรตัวอย่าง'],
+  [3,'ด่านนอกทดสอบ'],[3,'Sample University'],[3,'Test Hospital'],[3,'Demo Police Station'],[3,'ศูนย์ราชการตัวอย่าง'],
+  [3,'ห้องสมุดประชาชนสมมุติ'],[3,'วัดสมมุติราม'],[3,'มูลนิธิตัวอย่าง'],[3,'สมาคมทดสอบ'],[3,'สหกรณ์ออมทรัพย์ทดสอบ'],
+  [3,'โรงเรียนบ้านนา'],[3,'ศูนย์พัฒนาเด็กเล็กบ้านทดสอบ'],[3,'วิทยาลัยพยาบาลสมมุติ'],[3,'กรมสมมุติการเกษตร '],
+  [7,'บริษัท ทดสอบ จำกัด'],[7,'บริษัท ทดสอบ ก จำกัด'],[7,'บริษัท ทดสอบ ข จำกัด'],[7,'บริษัท ทดสอบ ค จำกัด'],[7,'บริษัท ทดสอบ ง จำกัด'],
+  [7,'บริษัท ทดสอบ จ จำกัด'],[7,'บริษัท ทดสอบ ฉ จำกัด'],[7,'บริษัท ทดสอบ ช จำกัด'],[7,'บริษัท ทดสอบ ซ จำกัด'],[7,'บริษัท ทดสอบ ญ จำกัด'],
+  [7,'บริษัท ตัวอย่าง จำกัด (มหาชน)'],[7,'บริษัท บ้านสวน จำกัด'],[7,'บริษัท บ้านนาฟาร์ม จำกัด'],[7,'บริษัท สมมุติ เทรดดิ้ง จำกัด'],[7,'บริษัท สยามตัวอย่าง จำกัด'],
+  [7,'บริษัท ไทยทดสอบ อินดัสทรี จำกัด'],[7,'บริษัท นานาทดสอบ จำกัด'],[7,'บริษัท ดีโม่ ซอฟต์แวร์ จำกัด'],[7,'บริษัท Example Cloud จำกัด'],[7,'บริษัท ทดสอบโลจิสติกส์ จำกัด'],
+  [7,'ห้างหุ้นส่วนจำกัด ทดสอบการช่าง'],[7,'ห้างหุ้นส่วนจำกัด บ้านช่างตัวอย่าง'],[7,'ห้างหุ้นส่วนจำกัด สมมุติการโยธา'],[7,'ร้านนาข้าว'],[7,'ร้านข้าวมันไก่ตัวอย่าง'],
+  [7,'ร้านกาแฟสมมุติ'],[7,'ร้านทองทดสอบ'],[7,'ร้านบ้านขนม'],[7,'ร้านอาหารตัวอย่าง'],[7,'Sample Trading Co., Ltd.'],
+  [7,'SAMPLE TRADING CO., LTD.'],[7,'Test Logistics Co., Ltd.'],[7,'Demo Foods Co., Ltd.'],[7,'Example Tech (Thailand) Co., Ltd.'],[7,'ACME Example Co., Ltd.'],
+  [7,'Banana Example Shop'],[7,'บริษัท ทดสอบ ฎ จำกัด'],[7,'บริษัท ทดสอบ ฐ จำกัด'],[7,'บริษัท ทดสอบ ฒ จำกัด'],[7,'คลินิกทันตกรรมตัวอย่าง'],
+  [7,'โรงงานทดสอบอาหาร'],[7,'โรงแรมสมมุติ'],[7,'โรงแรมตัวอย่างรีสอร์ท'],[7,'โรงพิมพ์ทดสอบ'],[7,'สำนักงานบัญชีตัวอย่าง'],
+  [7,'สำนักงานกฎหมายสมมุติ'],[7,'อู่ซ่อมรถทดสอบ'],[7,'ฟาร์มไก่ตัวอย่าง'],[7,'ตลาดสดสมมุติ'],[7,'ปั๊มน้ำมันทดสอบ'],
+  [7,'มินิมาร์ทตัวอย่าง'],[7,'Freelance'],[7,'ธุรกิจส่วนตัว'],[7,'บริษัท ทดสอบ ฏ จำกัด'],[7,'บริษัท ทดสอบ ฑ จำกัด'],[7,'บริษัท ทดสอบ ฐาน จำกัด']
+].map(([code, raw], i) => ({ id: 1001 + i, code, raw }));
+
+const TAKE = 20, CHUNK_RANKS = 2048, CHUNK_BYTES = 8192, SPAN_BYTES = 65536, MAX_CANDIDATES = 50000;
+const enc = new TextEncoder();
+const utf8 = s => enc.encode(s);
+const normalize = s => s.trim().toLowerCase();
+const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+function trigrams(s) {
+  const out = [];
+  for (let i = 0; i + 3 <= s.length; i++) { const t = s.substring(i, i + 3); if (!out.includes(t)) out.push(t); }
+  return out;
+}
+function fnv64(bytes) {
+  let h = 0xcbf29ce484222325n;
+  for (const x of bytes) { h ^= BigInt(x); h = (h * 0x100000001b3n) & 0xffffffffffffffffn; }
+  return h;
+}
+const hex = (n, w) => n.toString(16).padStart(w, '0');
+
+function build(rows) {
+  const version = 'v1796100000000';
+  const codes = {};
+  for (const code of [...new Set(rows.map(r => r.code))].sort((a, b) => a - b)) {
+    const list = rows.filter(r => r.code === code).map(r => ({ ...r, name: normalize(r.raw) }))
+      .filter(r => r.name && !r.name.includes('\0'))
+      .sort((a, b) => cmp(a.name, b.name) || a.id - b.id);
+    list.forEach((r, i) => r.rank = i);
+    const n = list.length, bitmapBytes = (n + 7) >> 3;
+    const off = [0];
+    let bytes = 0;
+    for (const r of list) { r.bytes = utf8(r.name).length; bytes += r.bytes; off.push(bytes); }
+    const post = new Map();
+    for (const r of list) for (const t of trigrams(r.name)) { if (!post.has(t)) post.set(t, []); post.get(t).push(r.rank); }
+    const kind = new Map([...post].map(([t, ranks]) => [t, 3 * ranks.length <= bitmapBytes ? 'p' : 'b']));
+    const hashes = [];
+    let last = null;
+    for (const r of list) { if (r.name !== last) hashes.push(fnv64(utf8(r.name))); last = r.name; }
+    hashes.sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+    const bucketStart = b => { let lo = 0, hi = hashes.length; while (lo < hi) { const m = (lo + hi) >> 1; if ((hashes[m] >> 48n) < BigInt(b)) lo = m + 1; else hi = m; } return lo; };
+    codes[code] = { code, list, n, bitmapBytes, off, namesBytes: bytes, post, kind, hashes, bucketStart };
+  }
+  return { version, codes };
+}
+
+function keysOf(index, code) {
+  const c = index.codes[code], k = s => `wpi:${index.version}:${code}:${s}`;
+  const det = c.list.reduce((n, r) => n + utf8((r.raw !== r.name ? r.raw : '') +'\u001f'.repeat(8)).length, 0);
+  const out = [
+    { key: k('names'), bytes: c.namesBytes, why: 'ชื่อ normalize ต่อกันตาม rank → verify อ่านชื่อจริงด้วย GETRANGE ช่วงเดียว' },
+    { key: k('off'), bytes: 4 * (c.n + 1), why: '(n+1) × u32 offset เข้า names → ชื่อของ rank r อยู่ไบต์ off[r] … off[r+1]' },
+    { key: k('ids'), bytes: 4 * c.n, why: 'n × u32 row_id → STRLEN/4 บอก n ได้โดยไม่ต้องอ่านข้อมูล' },
+    { key: k('addr'), bytes: 12 * c.n, why: 'n × 3 u32 lbi row_id (ใน demo เป็น 0) → ฟอร์มบันทึก id ที่อยู่ได้เลย' },
+    { key: k('det'), bytes: det, why: '9 field คั่น U+001F ต่อ rank (เลขที่ อาคาร … รหัสไปรษณีย์) — อ่านแค่ 20 แถวของหน้า' },
+    { key: k('doff'), bytes: 4 * (c.n + 1), why: 'offset เข้า det' },
+    { key: k('hb'), bytes: 4 * 65537, why: '65,537 × u32 จุดเริ่ม bucket ใน h (bucket = 16 bit บนของ hash)' },
+    { key: k('h'), bytes: 8 * c.hashes.length, why: 'FNV-1a 64 ของชื่อที่ไม่ซ้ำ เรียงจากน้อยไปมาก → exact_match' }
+  ];
+  const tris = [...c.post].sort((a, b) => b[1].length - a[1].length || cmp(a[0], b[0]));
+  for (const [t, ranks] of tris) {
+    const p = c.kind.get(t) === 'p';
+    out.push({ key: k((p ? 'p:' : 'b:') + t), bytes: p ? 3 * ranks.length : c.bitmapBytes, tri: t, ranks, packed: p });
+  }
+  return out;
+}
+
+function search(index, codes, raw, skip) {
+  const log = [], step = [];
+  const cmd = (s, bytes, phase, note) => log.push({ s, bytes, phase, note: note || '' });
+  const term0 = normalize(raw);
+  const term = term0.length < 3 ? null : term0;
+  const need = skip + TAKE + 1;
+  const tris = term ? trigrams(term) : [];
+  const hash = term ? fnv64(utf8(term)) : 0n;
+  const bucket = Number(hash >> 48n);
+  const v = index.version;
+  const key = (code, s) => `wpi:${v}:${code}:${s}`;
+  if (!codes.length) return { raw, term0, term, tris, hash, bucket, need, skip, perCode: [], rows: [], hasMore: false, exact: false, log, scanned: 0, namesRead: 0 };
+  cmd(`GET workplace_index_version`, v.length, 'r1', v);
+  const perCode = [];
+  for (const code of codes) {
+    const c = index.codes[code];
+    if (!c) continue;
+    const info = { code, n: c.n, posts: [], missing: [], hits: [], cand: [], kept: [], verified: [], examined: 0 };
+    cmd(`STRLEN ${key(code, 'ids')}`, 0, 'r1', `${4 * c.n} → n = ${c.n}`);
+    for (const t of tris) {
+      const ranks = c.post.get(t) || [], kd = ranks.length ? c.kind.get(t) : null;
+      const pl = kd === 'p' ? 3 * ranks.length : 0, bl = kd === 'b' ? c.bitmapBytes : 0;
+      cmd(`STRLEN ${key(code, 'p:' + t)}`, 0, 'r1', String(pl));
+      cmd(`STRLEN ${key(code, 'b:' + t)}`, 0, 'r1', String(bl));
+      if (pl) info.posts.push({ t, packed: true, bytes: pl, size: pl / 3, ranks });
+      else if (bl) info.posts.push({ t, packed: false, bytes: bl, size: Number.MAX_SAFE_INTEGER / 2 + bl, ranks });
+      else info.missing.push(t);
+    }
+    if (term) {
+      const s = c.bucketStart(bucket), e = c.bucketStart(bucket + 1);
+      cmd(`GETRANGE ${key(code, 'hb')} ${bucket * 4} ${bucket * 4 + 7}`, 8, 'r1', `bucket ${bucket} → h[${s}…${e})`);
+      info.exactRange = [s, e];
+    }
+    perCode.push(info);
+  }
+  for (const info of perCode) {
+    const c = index.codes[info.code];
+    if (info.missing.length) { info.dropped = true; continue; }
+    if (!term) {
+      info.hits = c.list.slice(0, Math.min(c.n, need)).map(r => ({ ...r, code: info.code }));
+      const k = info.hits.length;
+      cmd(`GETRANGE ${key(info.code, 'off')} 0 ${4 * k + 3}`, 4 * k + 4, 'browse');
+      cmd(`GETRANGE ${key(info.code, 'ids')} 0 ${4 * k - 1}`, 4 * k, 'browse');
+      cmd(`GETRANGE ${key(info.code, 'addr')} 0 ${12 * k - 1}`, 12 * k, 'browse');
+      cmd(`GETRANGE ${key(info.code, 'names')} 0 ${c.off[info.hits.length] - 1}`, c.off[info.hits.length], 'browse');
+      continue;
+    }
+    info.posts.sort((a, b) => a.size - b.size);
+    const rare = info.posts[0], second = info.posts[1] || null, single = tris.length === 1;
+    info.rare = rare; info.second = second; info.single = single;
+    const chunk = rare.packed ? 3 * CHUNK_RANKS : CHUNK_BYTES;
+    cmd(`GETRANGE ${key(info.code, (rare.packed ? 'p:' : 'b:') + rare.t)} 0 ${Math.min(rare.bytes, chunk) - 1}`, Math.min(rare.bytes, chunk), 'walk', 'list หายากสุด');
+    const cand = rare.ranks.slice();
+    info.cand = cand;
+    if (second && second.packed) cmd(`GETRANGE ${key(info.code, 'p:' + second.t)} 0 ${second.bytes - 1}`, second.bytes, 'walk', 'โหลดทั้ง list อันดับ 2');
+    else if (second && cand.length) {
+      const first = cand[0] >> 3, last = cand[cand.length - 1] >> 3;
+      cmd(`GETRANGE ${key(info.code, 'b:' + second.t)} ${first} ${last}`, last - first + 1, 'walk', 'เฉพาะไบต์ที่ครอบ candidate');
+    }
+    const set2 = second ? new Set(second.ranks) : null;
+    for (const r of cand) { if (info.examined >= MAX_CANDIDATES) break; info.examined++; if (!set2 || set2.has(r)) info.kept.push(r); }
+    for (const r of info.kept) {
+      const row = c.list[r], ok = single || row.name.includes(term);
+      info.verified.push({ row, ok });
+      if (ok && info.hits.length < need) info.hits.push({ ...row, code: info.code });
+    }
+    const read = info.verified.map(v => v.row.rank);
+    if (read.length) {
+      const lo = read[0], hi = read[read.length - 1], span = (hi - lo + 1) * 4 <= SPAN_BYTES;
+      cmd(`GETRANGE ${key(info.code, 'off')} ${lo * 4} ${hi * 4 + 7}`, (hi - lo + 2) * 4, 'verify', span ? 'ช่วงเดียว' : 'ทีละ rank');
+      cmd(`GETRANGE ${key(info.code, 'ids')} ${lo * 4} ${hi * 4 + 3}`, (hi - lo + 1) * 4, 'verify');
+      cmd(`GETRANGE ${key(info.code, 'addr')} ${lo * 12} ${hi * 12 + 11}`, (hi - lo + 1) * 12, 'verify');
+      const runs = [];
+      for (const r of read) { const l = runs[runs.length - 1]; if (l && l[1] === r - 1) l[1] = r; else runs.push([r, r]); }
+      for (const [a, b] of runs) cmd(`GETRANGE ${key(info.code, 'names')} ${c.off[a]} ${c.off[b + 1] - 1}`, c.off[b + 1] - c.off[a], 'verify', `rank ${a}${b > a ? '…' + b : ''}`);
+    }
+  }
+  const all = perCode.flatMap(i => i.hits).sort((a, b) => cmp(a.name, b.name) || a.code - b.code || a.id - b.id);
+  const page = all.slice(skip, skip + TAKE + 1);
+  let exact = false;
+  if (term) {
+    for (const info of perCode) {
+      const [s, e] = info.exactRange;
+      if (e > s) cmd(`GETRANGE ${key(info.code, 'h')} ${s * 8} ${e * 8 - 1}`, (e - s) * 8, 'exact', `${e - s} hash ใน bucket`);
+      if (index.codes[info.code].hashes.slice(s, e).includes(hash)) exact = true;
+    }
+  }
+  const shown = page.slice(0, TAKE);
+  if (shown.length) {
+    cmd(`GETRANGE …:doff × ${shown.length}`, 8 * shown.length, 'rows', 'pipeline เดียว');
+    cmd(`GETRANGE …:det × ${shown.length}`, 0, 'rows', 'pipeline เดียว');
+  }
+  const scanned = codes.reduce((n, code) => n + (index.codes[code] ? index.codes[code].n : 0), 0);
+  const namesRead = perCode.reduce((n, i) => n + i.verified.length, 0);
+  return { raw, term0, term, tris, hash, bucket, need, skip, perCode, rows: shown, hasMore: page.length > TAKE, exact, log, scanned, namesRead };
+}
+
+if (typeof module !== 'undefined') module.exports = { DATA, normalize, trigrams, fnv64, build, keysOf, search, TAKE };
+</script>
+
+<script>
+const INDEX = build(DATA);
+const CODES = Object.keys(INDEX.codes).map(Number);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const vis = s => esc(s).replace(/ /g, '<span class="muted">·</span>');
+const units = (s, mark = []) => `<div class="units">${[...s].map((ch, i) => `<div class="u ${mark.includes(i) ? 'on' : /[ัิ-ฺ็-๎]/.test(ch) ? 'mark' : ''}"><b>${ch === ' ' ? '␠' : /[ัิ-ฺ็-๎]/.test(ch) ? '◌' + ch : esc(ch)}</b><small>${hex(ch.charCodeAt(0), 4).toUpperCase()}</small></div>`).join('')}</div>`;
+const chip = (t, cls = '') => `<span class="chip ${cls}">${esc(t)}</span>`;
+const hexBytes = (arr, max = 24) => [...arr.slice(0, max)].map(b => hex(b, 2)).join(' ') + (arr.length > max ? ' …' : '');
+const u32s = list => { const a = []; for (const v of list) a.push(v >>> 24 & 255, v >>> 16 & 255, v >>> 8 & 255, v & 255); return a; };
+const r3 = list => { const a = []; for (const v of list) a.push(v >>> 16 & 255, v >>> 8 & 255, v & 255); return a; };
+const bitmapStr = (ranks, n) => { let s = ''; for (let i = 0; i < ((n + 7) >> 3) * 8; i++) { s += ranks.includes(i) ? '<i>1</i>' : '0'; if (i % 8 === 7) s += ' '; } return s; };
+
+let mode = 'build', step = 0;
+let pick = { code: 3, name: 'โรงเรียนบ้านนา' };
+let q = { raw: 'บ้านนา', codes: [3, 7], skip: 0 };
+let res = search(INDEX, q.codes, q.raw, q.skip);
+
+const BUILD = [
+  () => {
+    const odd = DATA.filter(r => r.raw !== normalize(r.raw));
+    return { t: 'ข้อมูลดิบจาก refdb.workplace_search_list', e: 'ขาสร้าง index · ข้อมูลตั้งต้น',
+      body: `<p>${DATA.length} แถว ใน 2 <code>workplace_code</code> (3 = หน่วยงาน/การศึกษา, 7 = บริษัท/ร้านค้า) — <b>ชื่อปลอมทั้งหมด</b> ไทย/อังกฤษปนกัน</p>
+      <div class="scroll"><table><tr><th>row_id</th><th>code</th><th>workplace_name (ดิบ, · = ช่องว่าง)</th></tr>${DATA.map(r => `<tr class="${odd.includes(r) ? 'sel' : ''}"><td class="mono">${r.id}</td><td>${r.code}</td><td>${vis(r.raw)}</td></tr>`).join('')}</table></div>`,
+      why: `แถวที่ไฮไลต์ (${odd.length} แถว) มีช่องว่างหัวท้ายหรือตัวพิมพ์ใหญ่ — ขั้นถัดไปจะ normalize ให้ทั้ง builder และ reader เห็นชื่อแบบเดียวกัน` };
+  },
+  () => {
+    const odd = DATA.filter(r => r.raw !== normalize(r.raw));
+    return { t: 'Normalize: strip() + toLowerCase(Locale.ROOT)', e: 'ขาสร้าง index · ขั้น 1',
+      body: `<table><tr><th>row_id</th><th>ดิบ</th><th>normalized</th></tr>${odd.map(r => `<tr><td class="mono">${r.id}</td><td>${vis(r.raw)}</td><td><b>${vis(normalize(r.raw))}</b></td></tr>`).join('')}</table>`,
+      why: `ฝั่งค้นทำแบบเดียวกันกับคำค้น ⇒ "SAMPLE" กับ "sample" เจอกันได้ · ตัดแค่ช่องว่าง<b style="display:inline;color:inherit">หัวท้าย</b> ช่องว่างกลางคำยังอยู่และเป็นส่วนหนึ่งของ trigram · ชื่อว่างหรือมี NUL จะถูกข้าม` };
+  },
+  () => {
+    const cols = CODES.map(code => { const c = INDEX.codes[code]; return `<div><b>code ${code}</b> <span class="muted">(n = ${c.n})</span><div class="scroll" style="max-height:400px"><table><tr><th>rank</th><th>name</th><th>row_id</th></tr>${c.list.map(r => `<tr class="${r.name === pick.name && code === pick.code ? 'sel' : ''}"><td class="mono">${r.rank}</td><td>${vis(r.name)}</td><td class="mono">${r.id}</td></tr>`).join('')}</table></div></div>`; });
+    return { t: 'Sort ตาม (name, row_id) → ลำดับคือ rank', e: 'ขาสร้าง index · ขั้น 2 · ทีละ code',
+      body: `<div class="grid2">${cols.join('')}</div>`,
+      why: `ทุก key ของ code นั้นอ้างแถวด้วย <b style="display:inline;color:inherit">rank</b> ⇒ posting list ที่เก็บ rank เรียงน้อย→มาก เดินแล้วได้ผลเรียงตามชื่อทันที ไม่ต้อง sort ตอนค้น · ลำดับคือ UTF-16 code unit: ตัวอังกฤษมาก่อนไทย, <code>โ</code> <code>ไ</code> อยู่หลังพยัญชนะทุกตัว</div><div class="why"><b>เรียงยังไง: name ก่อน แล้วค่อย row_id</b>เทียบชื่อ (normalized) ก่อนเสมอ row_id ใช้<b style="display:inline;color:inherit">เฉพาะตอนชื่อเท่ากันทุกตัวอักษร</b> และใช้แค่ตัดสินว่าใครมาก่อน (row_id น้อยก่อน) · เช่น <code>sample trading co., ltd.</code> มี 2 แถว (1074 ดิบเป็นตัวเล็ก, 1075 ดิบเป็น <code>SAMPLE TRADING CO., LTD.</code>) พอ normalize แล้วเหมือนกัน ⇒ 1074 ได้ rank 5, 1075 ได้ rank 6 · <code>โรงเรียนบ้านนา</code> (1001 กับ 1041) ก็เหมือนกัน · ทำไมต้องมี: ถ้าไม่มีตัวตัดสิน ลำดับของชื่อซ้ำจะขึ้นกับลำดับที่ DB ส่งมา ⇒ แต่ละรอบ build อาจได้ rank ไม่เหมือนกัน และหน้าถัดไปอาจได้แถวซ้ำหรือหายไป ฝั่งค้นก็ merge ด้วย (name, code, row_id) ลำดับเดียวกัน` };
+  },
+  () => {
+    const c = INDEX.codes[pick.code];
+    const tris = [];
+    for (let i = 0; i + 3 <= pick.name.length; i++) tris.push(pick.name.substring(i, i + 3));
+    const opts = CODES.flatMap(code => INDEX.codes[code].list.map(r => `<option value="${code}|${esc(r.name)}" ${r.name === pick.name && code === pick.code ? 'selected' : ''}>code ${code} · ${esc(r.name)}</option>`));
+    return { t: 'แตกชื่อเป็น trigram (3 UTF-16 code units ติดกัน)', e: 'ขาสร้าง index · ขั้น 3',
+      body: `<p>เลือกชื่อ: <select id="pickName">${[...new Set(opts)].join('')}</select></p>
+      ${units(pick.name)}
+      <p class="muted">${pick.name.length} code units → ${tris.length} หน้าต่าง → ${trigrams(pick.name).length} trigram ไม่ซ้ำ</p>
+      <div class="chips">${tris.map((t, i) => chip(t, tris.indexOf(t) < i ? '' : 'p')).join('')}</div>`,
+      why: `สระบน/ล่างและวรรณยุกต์ (กรอบฟ้า) เป็น code point แยกใน BMP ⇒ นับเป็น 1 ตัว builder กับ reader นับเหมือนกัน และกฎ "คำค้นต้องยาว ≥ 3" ก็นับแบบนี้ · ใช้ <code>substring</code> ของ Java String ตรงๆ ไม่ต้องตัดคำไทย` };
+  },
+  () => {
+    const c = INDEX.codes[pick.code];
+    const mine = new Set(trigrams(pick.name));
+    const rows = [...c.post].sort((a, b) => mine.has(b[0]) - mine.has(a[0]) || b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
+    return { t: `Posting list ต่อ trigram (code ${pick.code})`, e: 'ขาสร้าง index · ขั้น 4 · packed หรือ bitmap',
+      body: `<p>n = ${c.n} ⇒ bitmap ยาว ⌈n/8⌉ = <b>${c.bitmapBytes} byte</b> เสมอ · packed ยาว 3 × count byte · <b>กฎ: <code>3 × count ≤ ${c.bitmapBytes}</code> → packed</b> (ที่นี่ = count ≤ ${Math.floor(c.bitmapBytes / 3)})</p>
+      <div class="scroll"><table><tr><th>trigram</th><th>count</th><th>ranks</th><th>เก็บเป็น</th></tr>${rows.map(([t, r]) => `<tr class="${mine.has(t) ? 'sel' : ''}"><td class="mono">${esc(t)}</td><td>${r.length}</td><td class="mono">${r.join(', ')}</td><td>${c.kind.get(t) === 'p' ? chip('p: ' + 3 * r.length + ' B', 'p') : chip('b: ' + c.bitmapBytes + ' B', 'b')}</td></tr>`).join('')}</table></div>`,
+      why: `แถวที่ไฮไลต์คือ trigram ของ "${esc(pick.name)}" · trigram ที่ฮิต (อย่าง <code>บริ</code>, <code>ษัท</code>) ไม่บวมตามจำนวน match เพราะ bitmap ขนาดคงที่ · ใน code 7 จริง (n = 878,357) bitmap = 109,795 byte ⇒ packed เมื่อ count ≤ 36,598` };
+  },
+  () => {
+    const c = INDEX.codes[pick.code];
+    const ks = keysOf(INDEX, pick.code);
+    const base = ks.filter(k => !k.tri), posts = ks.filter(k => k.tri);
+    const show = posts.filter(k => trigrams(pick.name).includes(k.tri));
+    const prev = k => k.key.endsWith(':names') ? hexBytes(utf8(c.list.map(r => r.name).join('')), 18)
+      : k.key.endsWith(':off') ? hexBytes(u32s(c.off), 16) : k.key.endsWith(':ids') ? hexBytes(u32s(c.list.map(r => r.id)), 16)
+      : k.key.endsWith(':h') ? c.hashes.slice(0, 2).map(h => hex(h, 16)).join(' ') + ' …' : '';
+    return { t: 'Key ที่เขียนลง Redis db 11', e: `ขาสร้าง index · ขั้น 5 · ทุกตัวเลข big-endian · prefix wpi:<version>:<code>:`,
+      body: `<table><tr><th>key</th><th>bytes</th><th>ตัวอย่างไบต์ / ทำไม</th></tr>${base.map(k => `<tr><td class="mono">${esc(k.key)}</td><td>${k.bytes.toLocaleString()}</td><td>${prev(k) ? `<div class="mono">${prev(k)}</div>` : ''}<span class="muted">${k.why}</span></td></tr>`).join('')}
+      ${show.map(k => `<tr class="sel"><td class="mono">${esc(k.key)}</td><td>${k.bytes}</td><td>${k.packed ? `<div class="mono">${hexBytes(r3(k.ranks))}</div><span class="muted">rank ${k.ranks.join(', ')} ตัวละ 3 byte</span>` : `<div class="bits">${bitmapStr(k.ranks, c.n)}</div><span class="muted">bit ที่ rank ⇒ 1 (MSB-first)</span>`}</td></tr>`).join('')}</table>
+      <p class="muted">รวม ${posts.length} posting key ใน code ${pick.code} (แสดงเฉพาะ trigram ของ "${esc(pick.name)}")</p>`,
+      why: `ทุกอย่างเป็น binary ความกว้างคงที่ ⇒ อยากได้ rank ไหนคำนวณ byte offset แล้ว <code>GETRANGE</code> ได้เลย ไม่ต้อง parse · <code>hb</code> ใหญ่ที่สุดใน demo (262 KB) แต่ใน code จริงหลักแสนแถวมันเล็กมากเมื่อเทียบกับ names` };
+  },
+  () => {
+    const c = INDEX.codes[pick.code];
+    const h = fnv64(utf8(pick.name)), b = Number(h >> 48n), s = c.bucketStart(b), e = c.bucketStart(b + 1);
+    return { t: 'exact_match: hash + bucket', e: 'ขาสร้าง index · ขั้น 6 · h / hb',
+      body: `<p><code>fnv64(utf8("${esc(pick.name)}"))</code> = <b class="mono">0x${hex(h, 16)}</b></p>
+      <p>bucket = 16 bit บน = <b class="mono">0x${hex(b, 4)}</b> (${b}) → <code>hb[${b}]</code> = ${s}, <code>hb[${b + 1}]</code> = ${e} ⇒ hash ของ bucket นี้อยู่ที่ <code>h[${s} … ${e})</code></p>
+      <div class="scroll" style="max-height:260px"><table><tr><th>#</th><th>h (sorted, ชื่อไม่ซ้ำ ${c.hashes.length} ตัว)</th><th>bucket</th></tr>${c.hashes.map((x, i) => `<tr class="${x === h ? 'hit' : ''}"><td>${i}</td><td class="mono">${hex(x, 16)}</td><td class="mono">${hex(Number(x >> 48n), 4)}</td></tr>`).join('')}</table></div>`,
+      why: `ตอนค้น reader อ่าน <code>hb</code> 8 byte แล้วอ่าน <code>h</code> แค่ช่วงของ bucket เดียว ⇒ รู้ว่าคำค้นตรงกับ "ชื่อเต็ม" สักชื่อไหม โดยไม่ต้องอ่านชื่อ (เทียบแค่ hash, 64 bit ชนกันยากมาก)` };
+  },
+  () => ({ t: 'สลับ version ด้วย pointer', e: 'ขาสร้าง index · ขั้น 7',
+    body: `<ol style="font-size:17px;line-height:1.9">
+      <li>เขียน key ทุก code ของ <code>wpi:${INDEX.version}:*</code> ข้างของเก่า (ทีละ code · names/det ใช้ APPEND ก้อนละ ~1 MB · key อื่น SET ผ่าน pipeline ทีละ 1,000)</li>
+      <li><code>SET workplace_index_version ${INDEX.version}</code> ← จุดเดียวที่ reader เห็นของใหม่</li>
+      <li><code>sleep 5 s</code> ให้ search ที่อ่าน pointer เก่าไปแล้วทำงานจบ</li>
+      <li><code>SCAN wpi:*</code> แล้ว <code>UNLINK</code> ทุก key ที่ไม่ใช่ <code>wpi:${INDEX.version}:</code></li></ol>`,
+    why: `reader อ่าน pointer ครั้งเดียวต่อ request ⇒ ไม่เคยเห็น index ครึ่งๆ · build พังก่อนข้อ 2 ⇒ ยังเสิร์ฟของเดิม · ไปแท็บ <b style="display:inline;color:inherit">2 · Search</b> เพื่อดูขาอ่าน` })
+];
+
+const phaseNames = { r1: 'round 1', walk: 'walk', verify: 'verify', exact: 'exact_match', rows: 'rows', browse: 'browse' };
+const SEARCH = [
+  () => ({ t: 'คำค้น → normalize', e: 'ขาค้นหา · WorkplaceSearch', phases: [],
+    body: `<p>ดิบ: <code>${vis(res.raw)}</code> → <b><code>${vis(res.term0)}</code></b> (${res.term0.length} code units)</p>${units(res.term0)}
+    ${res.term ? '' : `<div class="why warn"><b>สั้นกว่า 3 code units</b>term = null ⇒ <b style="display:inline;color:inherit">ไม่กรอง</b> (browse): แต่ละ code ส่ง rank 0 … need−1 มาเลย</div>`}
+    <p>need ต่อ code = skip + 21 = <b>${res.need}</b> · codes = [${q.codes.join(', ')}] (จริงส่งได้ ≤ 20 code)</p>`,
+    why: 'ใช้ strip() + toLowerCase(Locale.ROOT) ตัวเดียวกับ builder ⇒ trigram ของคำค้นตรงกับ key ที่ builder เขียน · ขอ 21 เพื่อรู้ has_more' }),
+  () => ({ t: 'คำค้น → trigram (ไม่ซ้ำ, ตามลำดับที่เจอ)', e: 'ขาค้นหา · trigrams(term)', phases: [],
+    body: res.term ? `${units(res.term)}<div class="chips">${res.tris.map(t => chip(t, 'p')).join('')}</div><p>${res.tris.length === 1 ? '<b>มี trigram ไม่ซ้ำตัวเดียว</b> (<code>tris.size() == 1</code>) ⇒ ข้ามแค่การเช็ค contains — ยังต้องอ่านชื่อ/ids มาตอบ' : `${res.tris.length} trigram ⇒ ต้องเจอครบทุกตัวในชื่อ (ยังไม่พอ ต้อง verify ภายหลัง)`}</p>` : '<p class="muted">browse — ไม่มี trigram</p>',
+    why: 'LinkedHashSet ⇒ ตัวซ้ำตัดทิ้ง ลำดับตามที่เจอ ลำดับนี้มีผลตอนหลาย list ขนาดเท่ากัน (sort แบบ stable)' }),
+  () => ({ t: 'Round 1: pipeline เดียว ถาม STRLEN', e: 'ขาค้นหา · ไม่อ่านข้อมูลสักไบต์', phases: ['r1'],
+    body: res.perCode.map(i => `<p><b>code ${i.code}</b> n = ${i.n}: ${res.tris.map(t => { const p = i.posts.find(x => x.t === t); return p ? chip(`${p.packed ? 'p' : 'b'}:${t} = ${p.bytes} B`, p.packed ? 'p' : 'b') : chip(`${t} = 0`, 'miss'); }).join(' ')}
+      ${i.dropped ? `<br><span class="no">ขาด ${i.missing.map(esc).join(', ')} ⇒ code นี้ไม่มีทางเจอ ตัดทิ้ง</span>` : ''}</p>`).join(''),
+    why: 'STRLEN ทั้ง p: และ b: ของทุก trigram ⇒ รู้ทั้ง "มีไหม" และ "ใหญ่แค่ไหน" ในรอบเดียว · คำที่มี trigram ไม่อยู่ในรายชื่อ ⇒ รู้ตั้งแต่ตรงนี้ (เหลือแค่ round ของ exact_match) · กรณีนี้คือกรณีแพงที่สุดของ LIKE' }),
+  () => ({ t: 'เรียง list: หายากก่อน', e: 'ขาค้นหา · posts.sort(size)', phases: [],
+    body: res.term ? res.perCode.filter(i => !i.dropped).map(i => `<p><b>code ${i.code}</b>: ${i.posts.map((p, k) => chip(`${k + 1}. ${p.packed ? 'p' : 'b'}:${p.t} (${p.ranks.length})`, k < 2 ? 'good' : '')).join(' → ')}</p>`).join('') || '<p class="muted">ไม่เหลือ code ให้เดิน</p>' : '<p class="muted">browse — ข้าม</p>',
+    why: 'packed ขนาด = bytes/3 = จำนวน rank · bitmap ทุกอันถือว่าใหญ่กว่า packed ทุกอัน (ขนาดจริงไม่รู้จาก STRLEN) · ใช้แค่ 2 อันแรก (สีเขียว) ที่เหลือให้ verify จัดการ' }),
+  () => ({ t: 'อ่าน list หายากสุด → กรองด้วยอันดับ 2', e: 'ขาค้นหา · walk()', phases: ['walk'],
+    body: res.term ? res.perCode.filter(i => !i.dropped).map(i => { const c = INDEX.codes[i.code];
+      return `<p><b>code ${i.code}</b>: rarest <code>${i.rare.packed ? 'p' : 'b'}:${esc(i.rare.t)}</code> = [${i.cand.join(', ')}]${i.second ? ` ∩ <code>${i.second.packed ? 'p' : 'b'}:${esc(i.second.t)}</code> = [${i.second.ranks.join(', ')}]` : ''} ⇒ candidate <b>[${i.kept.join(', ')}]</b></p>
+      <table><tr><th>rank</th><th>name</th></tr>${i.kept.map(r => `<tr><td>${r}</td><td>${vis(c.list[r].name)}</td></tr>`).join('')}</table>`; }).join('') : '<p class="muted">browse — ข้าม</p>',
+    why: 'packed อันดับ 2 โหลดทั้ง list ครั้งเดียวแล้ว binary search · bitmap อันดับ 2 อ่านแค่ไบต์ที่ครอบ candidate แล้วเช็คบิต · ของจริงอ่าน rarest เป็นก้อน (2,048 rank / 8 KB) และหยุดเมื่อได้ครบ need' }),
+  () => ({ t: 'Verify: อ่านชื่อจริงแล้วเช็ค contains', e: 'ขาค้นหา · verify()', phases: ['verify'],
+    body: res.term ? res.perCode.filter(i => !i.dropped).map(i => `<p><b>code ${i.code}</b></p><table><tr><th>rank</th><th>name</th><th>contains "${esc(res.term)}"?</th></tr>${i.verified.map(v => `<tr class="${v.ok ? 'hit' : 'miss'}"><td>${v.row.rank}</td><td>${vis(v.row.name)}</td><td>${i.single ? '<span class="muted">ข้าม (trigram เดียว)</span>' : v.ok ? '<span class="ok">✓</span>' : '<span class="no">✗ ผ่าน 2 list แต่ไม่มีคำค้น</span>'}</td></tr>`).join('')}</table>`).join('') : '<p class="muted">browse — ข้าม</p>',
+    why: 'มี trigram ครบ ≠ เรียงติดกันเป็นคำค้น ⇒ ต้องเทียบชื่อจริง · names อ่าน 1 GETRANGE ต่อช่วง rank ที่ติดกัน · off/ids/addr อ่านช่วงเดียวถ้าช่วง rank ≤ 16,384' }),
+  () => ({ t: 'Merge ข้าม code + exact_match', e: 'ขาค้นหา · WorkplaceSearch', phases: ['exact', 'browse'],
+    body: `<p>hit ต่อ code: ${res.perCode.map(i => `code ${i.code} = ${i.hits.length}`).join(' · ')} ⇒ merge ด้วย (name, code, row_id)</p>
+      ${res.term ? `<p>exact_match: <code>fnv64("${esc(res.term)}")</code> = <span class="mono">0x${hex(res.hash, 16)}</span> → bucket ${res.bucket} → <b class="${res.exact ? 'ok' : 'no'}">${res.exact}</b></p>` : '<p class="muted">browse ⇒ exact_match = false</p>'}`,
+    why: 'แต่ละ code ส่ง hit มาเรียงตามชื่อแล้ว ⇒ merge แล้วตัด skip … skip+21 ได้เลย · exact_match ดูทุก code ที่ขอ ไม่ใช่แค่หน้านี้' }),
+  () => ({ t: 'หน้าผลลัพธ์', e: 'ขาค้นหา · response', phases: ['rows'],
+    body: `<p>skip ${res.skip} · take 20 · has_more <b>${res.hasMore}</b> · exact_match <b>${res.exact}</b>
+      ${res.skip ? '<button class="btn" id="pgPrev">← หน้าก่อน</button>' : ''} ${res.hasMore ? '<button class="btn" id="pgNext">หน้าถัดไป →</button>' : ''}</p>
+      <table><tr><th>#</th><th>workplace_name</th><th>code</th><th>row_id</th></tr>${res.rows.map((r, i) => `<tr><td>${res.skip + i + 1}</td><td>${vis(r.raw !== r.name ? r.raw : r.name)}</td><td>${r.code}</td><td class="mono">${r.id}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">ไม่พบ</td></tr>'}</table>`,
+    why: 'แถวของหน้าอ่านจาก doff → det อีก 2 round (เฉพาะ 20 แถวนี้) · ชื่อที่แสดงคือชื่อดิบตามที่เก็บใน DB ถ้าต่างจาก normalized (รวมช่องว่างหัวท้าย · อยู่ใน det field แรก)' })
+];
+
+const GLOSS = [
+  ['wpi:&lt;v&gt;:&lt;code&gt;:', 'workplace index', 'prefix ของทุก key: v = version (v + เวลาที่สร้าง), code = workplace_code'],
+  ['names', 'names', 'ชื่อ (normalize แล้ว) ทุกแถวต่อกันเป็นก้อนเดียว เรียงตาม rank'],
+  ['off', 'offsets', 'ตำแหน่ง byte ที่ชื่อของแต่ละ rank เริ่มใน names (4 byte ต่อแถว)'],
+  ['ids', 'row ids', 'row_id ของแต่ละ rank (4 byte ต่อแถว) · ความยาว ÷ 4 = จำนวนแถว'],
+  ['p:&lt;tri&gt;', 'packed posting list', 'rank ของชื่อที่มี trigram นี้ ตัวละ 3 byte — ใช้เมื่อ list สั้น'],
+  ['b:&lt;tri&gt;', 'bitmap posting list', '1 bit ต่อแถว bit = 1 ถ้าชื่อนั้นมี trigram นี้ — ใช้เมื่อ list ยาว'],
+  ['h', 'hashes', 'hash (FNV-1a 64 bit) ของชื่อเต็มที่ไม่ซ้ำ เรียงน้อยไปมาก → ใช้ตอบ exact_match'],
+  ['hb', 'hash buckets', 'จุดเริ่มของแต่ละ bucket ใน h (bucket = 16 bit บนของ hash) → อ่าน h แค่ช่วงเดียว'],
+  ['addr', 'address ids', 'row_id ของ ตำบล / อำเภอ / จังหวัด ของแต่ละ rank (3 × 4 byte)'],
+  ['det', 'details', 'รายละเอียดที่อยู่ 9 ช่องต่อแถว (เลขที่ อาคาร ชั้น หมู่ ซอย ถนน …) คั่นด้วย U+001F'],
+  ['doff', 'details offsets', 'ตำแหน่ง byte ของแต่ละแถวใน det'],
+  ['workplace_index_version', 'pointer', 'ชี้ว่าตอนนี้ใช้ version ไหน — สลับตัวนี้ตัวเดียวก็เปลี่ยนทั้งชุด']
+];
+let glossOpen = true;
+const glossHtml = () => `<details class="gloss" id="gloss" ${glossOpen ? 'open' : ''}><summary>key แต่ละตัวคืออะไร (ย่อมาจาก)</summary><dl>${GLOSS.map(([k, full, what]) => `<dt><code>${k}</code><i>= ${full}</i></dt><dd>${what}</dd>`).join('')}</dl></details>`;
+function sideBuild() {
+  const c = INDEX.codes[pick.code];
+  return glossHtml() + `<div class="eyebrow">สรุป index</div>${CODES.map(code => { const x = INDEX.codes[code], ks = keysOf(INDEX, code);
+    return `<p><b>code ${code}</b>: n = ${x.n} · ${x.post.size} trigram (${[...x.kind.values()].filter(k => k === 'p').length} packed / ${[...x.kind.values()].filter(k => k === 'b').length} bitmap) · ${ks.length} key · ${ks.reduce((n, k) => n + k.bytes, 0).toLocaleString()} byte</p>`; }).join('')}
+    <p class="muted">นอก prefix: <code>workplace_index_version</code>, <code>sync_lock:workplace</code></p>
+    <div class="why"><b>ทำไมต้องมีหลาย key ต่อ code</b>แต่ละ key ตอบคำถามเดียวและเป็น binary ความกว้างคงที่ ⇒ ขาอ่านใช้แค่ <code>GET</code> / <code>STRLEN</code> / <code>GETRANGE</code> ราคา = จำนวนไบต์ที่ขอ ไม่มีคำสั่งไหนเดินทั้ง list ใน Redis</div>`;
+}
+function sideSearch() {
+  const done = new Set(SEARCH.slice(0, step + 1).flatMap(f => f().phases));
+  const cur = new Set(SEARCH[step]().phases);
+  const shown = res.log.filter(l => done.has(l.phase));
+  const bytes = shown.reduce((n, l) => n + l.bytes, 0);
+  return `<div class="eyebrow">คำสั่ง Redis ที่ยิง (จำลอง)</div>
+    <div class="log">${shown.map(l => `<div class="${cur.has(l.phase) ? 'new' : ''}"><span>${esc(l.s)}</span><span>${esc(l.note)}</span></div>`).join('') || '<p class="muted">ยังไม่ได้ยิงคำสั่ง — กด ถัดไป</p>'}</div>
+    <div class="stat"><div><b>${shown.length}</b><small>คำสั่ง</small></div><div><b>${bytes.toLocaleString()}</b><small>byte ที่ Redis ส่งกลับ (โดยประมาณ)</small></div></div>
+    <div class="stat"><div><b>${res.namesRead}</b><small>ชื่อที่ verify อ่านจริง</small></div><div><b>${res.scanned}</b><small>ชื่อที่ <code>LIKE '%x%'</code> ต้องอ่าน</small></div></div>`;
+}
+function searchBar() {
+  const presets = [['บ้านนา', 'ตัวอย่างหลัก'], ['โรงเรียนบ้านนา', 'exact_match'], ['ษัท', 'trigram เดียว'], ['ิษั', 'เริ่มด้วยสระ'], ['กี', '2 units → browse'], ['  SAMPLE ', 'ตัวใหญ่+ช่องว่าง'], ['ไม่มีชื่อนี้', 'ไม่มีในรายชื่อ'], ['ตัวอย่าง', 'หลายหน้า']];
+  return `<div class="searchbar"><input type="text" id="term" value="${esc(q.raw)}"> <button class="btn primary" id="go">ค้น</button>
+    ${CODES.map(code => `<label><input type="checkbox" class="cc" value="${code}" ${q.codes.includes(code) ? 'checked' : ''}> code ${code}</label>`).join(' ')}</div>
+    <div class="presets">${presets.map(([t, d]) => `<button data-t="${esc(t)}" title="${d}">${vis(t)} <span class="muted">· ${d}</span></button>`).join('')}</div><hr style="border:0;border-top:1px solid var(--line);margin:12px 0">`;
+}
+
+function render() {
+  const steps = mode === 'build' ? BUILD : SEARCH;
+  step = Math.max(0, Math.min(steps.length - 1, step));
+  const s = steps[step]();
+  $('stage').innerHTML = (mode === 'search' ? searchBar() : '') + `<div class="eyebrow">${esc(s.e)}</div><h2>${step + 1}. ${esc(s.t)}</h2>${s.body}<div class="why"><b>ทำไม</b>${s.why}</div>`;
+  $('side').innerHTML = mode === 'build' ? sideBuild() : sideSearch();
+  $('pos').textContent = `${step + 1} / ${steps.length}`;
+  $('dots').innerHTML = steps.map((_, i) => `<span class="${i <= step ? 'on' : ''}" data-i="${i}"></span>`).join('');
+  $('prev').disabled = step === 0; $('next').disabled = step === steps.length - 1;
+  $('tBuild').classList.toggle('on', mode === 'build'); $('tSearch').classList.toggle('on', mode === 'search');
+  const gl = $('gloss'); if (gl) gl.ontoggle = () => { glossOpen = gl.open; };
+  const pn = $('pickName'); if (pn) pn.onchange = () => { const [c, ...n] = pn.value.split('|'); pick = { code: +c, name: n.join('|') }; render(); };
+  if (mode === 'search') {
+    const run = () => { q.raw = $('term').value; q.codes = [...document.querySelectorAll('.cc:checked')].map(x => +x.value); q.skip = 0; res = search(INDEX, q.codes, q.raw, 0); step = 0; render(); };
+    $('go').onclick = run; $('term').onkeydown = e => { if (e.key === 'Enter') run(); };
+    document.querySelectorAll('.presets button').forEach(b => b.onclick = () => { $('term').value = b.dataset.t; run(); });
+    const pg = d => { q.skip = Math.max(0, q.skip + d); res = search(INDEX, q.codes, q.raw, q.skip); render(); };
+    if ($('pgNext')) $('pgNext').onclick = () => pg(20);
+    if ($('pgPrev')) $('pgPrev').onclick = () => pg(-20);
+  }
+}
+$('prev').onclick = () => { step--; render(); };
+$('next').onclick = () => { step++; render(); };
+$('dots').onclick = e => { if (e.target.dataset.i) { step = +e.target.dataset.i; render(); } };
+$('tBuild').onclick = () => { mode = 'build'; step = 0; render(); };
+$('tSearch').onclick = () => { mode = 'search'; step = 0; render(); };
+addEventListener('keydown', e => {
+  if (['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+  if (e.key === 'ArrowRight') { step++; render(); } else if (e.key === 'ArrowLeft') { step--; render(); }
+});
+
+function isDark() { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; }
+function syncThemeBtn() { const b = document.getElementById('themeBtn'); if (b) b.textContent = isDark() ? '☀' : '☾'; }
+function toggleTheme() { const t = isDark() ? 'light' : 'dark'; document.documentElement.dataset.theme = t; localStorage.setItem('trigram-theme', t); syncThemeBtn(); }
+document.getElementById('themeBtn').onclick = toggleTheme;
+syncThemeBtn();
+if (location.hash === '#search') mode = 'search';
+const backTo = new URLSearchParams(location.search).get('back');
+if (backTo) { const b = $('backToDeck'); b.href = 'index.html#' + backTo; b.textContent = `← กลับไปสไลด์หน้า ${backTo}`; b.style.display = ''; }
+render();
+</script>
+</body>
+</html>
