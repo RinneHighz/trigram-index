@@ -258,8 +258,11 @@ section [data-step]:not(.cur) .only-cur{visibility:hidden}
 <g data-on="c1"><rect class="bx-a" x="426" y="16" width="440" height="58" rx="12"/><text x="446" y="54" font-size="24" font-weight="700" class="m">code 7</text><text x="560" y="54" font-size="20">รายชื่อบริษัท ≈ 880,000 ชื่อ</text></g>
 <path class="arr draw" d="M314 90L420 120" data-on="c2"/>
 <g data-on="c2"><rect class="box" x="426" y="92" width="440" height="58" rx="12"/><text x="446" y="130" font-size="24" font-weight="700" class="m">code 3</text><text x="560" y="130" font-size="20" class="mu">รายชื่อกลุ่มอื่น</text></g>
-<text x="890" y="72" font-size="19" data-on="lim">1 อาชีพ ใช้ได้หลาย code</text>
-<text x="890" y="102" font-size="18" class="mu" data-on="lim" data-delay="200">(สูงสุด 20 code ต่อการค้น)</text>
+<text x="890" y="56" font-size="19" data-on="lim">1 อาชีพ ใช้ได้หลาย code</text>
+<text x="890" y="84" font-size="17" data-on="lim" data-delay="200">ใช้งานจริงไม่เกิน 7 code</text>
+<text x="890" y="114" font-size="15" class="mu" data-on="lim" data-delay="400">เพดาน 20 code ต่อการค้น</text>
+<text x="890" y="135" font-size="15" class="mu" data-on="lim" data-delay="400">= ค่าที่เราตั้งเองในโค้ด</text>
+<text x="890" y="156" font-size="15" class="mu" data-on="lim" data-delay="400">ไม่ใช่ข้อจำกัดของ trigram index</text>
 </g>
 <g data-step="2">
 <rect class="bx-a" x="10" y="214" width="220" height="64" rx="14"/><text x="120" y="256" text-anchor="middle" font-size="24">⌕ บ้านนา</text>
@@ -1469,12 +1472,27 @@ function resetStep() {
     els.forEach(e => e.style.transition = '');
   }
 }
+let loadedClip = '', wantClip = '';
+const blobs = {};
+function fetchClip(u) {
+  return blobs[u] || (blobs[u] = fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
+    .then(b => URL.createObjectURL(b)).catch(e => { delete blobs[u]; throw e; }));
+}
+function setClip(u) {
+  wantClip = u;
+  if (!(audio instanceof HTMLMediaElement)) { audio.src = u; loadedClip = u; return Promise.resolve(true); }
+  return fetchClip(u).then(url => {
+    if (wantClip !== u) return false;
+    audio.src = url; loadedClip = u; return true;
+  }, () => { if (wantClip === u) { missing = true; auto = false; status(); } return false; });
+}
 function playFrame() {
   resetStep();
   if (frames[cur].silent) { audio.pause(); auto = false; held = true; status(); return; }
   missing = false;
-  audio.src = clip(cur);
-  audio.play().catch(() => {});
+  const next = frames[cur + 1];
+  if (next && !next.silent && audio instanceof HTMLMediaElement) fetchClip(clip(cur + 1)).catch(() => {});
+  setClip(clip(cur)).then(ok => { if (ok && (auto || !(audio instanceof HTMLMediaElement))) audio.play().catch(() => {}); });
 }
 function go(i) {
   held = false;
@@ -1498,8 +1516,8 @@ function togglePlay() {
   if (auto) { auto = false; audio.pause(); }
   else {
     auto = true;
-    if (audio.src.endsWith(clip(cur)) && audio.ended && cur < frames.length - 1) { go(cur + 1); status(); return; }
-    if (audio.src.endsWith(clip(cur)) && audio.currentTime > 0 && !audio.ended) audio.play();
+    if (loadedClip === clip(cur) && audio.ended && cur < frames.length - 1) { go(cur + 1); status(); return; }
+    if (loadedClip === clip(cur) && audio.currentTime > 0 && !audio.ended) audio.play();
     else playFrame();
   }
   status();
@@ -1602,7 +1620,7 @@ audio.addEventListener('seeked', onTime);
 audio.addEventListener('loadedmetadata', syncSeek);
 const seek = document.getElementById('seek'), tm = document.getElementById('tm');
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const loaded = () => audio.src.endsWith(clip(cur)) && audio.duration > 0;
+const loaded = () => loadedClip === clip(cur) && audio.duration > 0;
 let dragging = false;
 function syncSeek() {
   const f = frames[cur];
@@ -1624,8 +1642,7 @@ seek.addEventListener('input', () => {
   if (loaded()) return seekTo(+seek.value);
   held = false; missing = false;
   resetStep();
-  audio.src = clip(cur);
-  audio.addEventListener('loadedmetadata', () => seekTo(+seek.value), { once: true });
+  setClip(clip(cur)).then(ok => ok && audio.addEventListener('loadedmetadata', () => seekTo(+seek.value), { once: true }));
 });
 seek.addEventListener('change', () => { dragging = false; seek.blur(); syncSeek(); });
 let fired = new Set();
